@@ -16,6 +16,7 @@ let podologoBranches: string | undefined;
 let failQuery = false;
 let authCalls = 0;
 let businessCalls: { sql: string; params?: Record<string, unknown> }[] = [];
+let listRows: Record<string, unknown>[] = [];
 let consumptionCalls = 0;
 
 mock.module("next/headers", { namedExports: { cookies: async () => ({ get: () => token ? { value: token } : undefined }) } });
@@ -33,6 +34,7 @@ mock.module("@/database/connection", { defaultExport: {
       return user && user.id_user === params?.id_user && user.status === 1 && user.deleted_at === null ? [user] : [];
     }
     businessCalls.push({ sql, params });
+    if (sql.includes("SELECT TOP 16 t.[id_tratamiento]")) return listRows;
     if (sql.includes("SELECT c.[id_paciente], c.[id_empresa], c.[id_sucursal], t.[id_especialista]")) return treatment && params?.id_tratamiento === 1 ? [treatment] : [];
     if (sql.includes("SELECT [id_tratamiento] FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]")) return parentId === undefined ? [] : [{ id_tratamiento: parentId }];
     if (sql.includes("SELECT [id_tabla_referencia], [id_egreso_stage]")) return parentId === undefined || expenseOrigin !== "TRATAMIENTO" ? [] : [{ id_tabla_referencia: parentId, id_egreso_stage: 1 }];
@@ -44,6 +46,15 @@ mock.module("@/database/connection", { defaultExport: {
     return [];
   },
   query: async (sql: string) => { businessCalls.push({ sql }); return []; },
+  transaction: async (callback: (tx: { queryParams: (sql: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>[]> }) => Promise<unknown>) => callback({
+    queryParams: async (sql, params) => {
+      businessCalls.push({ sql, params });
+      if (sql.includes("sp_getapplock")) return [{ result: 0 }];
+      if (sql.includes("SELECT id_tratamiento, id_tratamiento_pago_tipo")) return [{ id_tratamiento: 1, id_tratamiento_pago_tipo: 2 }];
+      if (sql.includes("SELECT status, facturado, uuid_cfdi")) return [{ status: 1, facturado: 0, uuid_cfdi: null }];
+      return [];
+    },
+  }),
 } });
 mock.module("@/lib/inventory/consultationConsumption", { namedExports: {
   applyConsultationConsumption: async () => { consumptionCalls++; },
@@ -54,7 +65,7 @@ async function main() {
   const form = { id_tratamiento: 1, id_tratamiento_pago: 1, id_paciente: 1, id_podologo: 1, id_sucursal: 1, id_empresa: 1, diagnostico: "", tratamiento_aplicado: "", observaciones: "", costo_total: 1, total: 1, idMetodoPago: 1, referencia: "", ruta: "", tipo: "", created_at: "2026-01-01", id_egreso: 1, id_egreso_tipo: 1, iva_bit: 0, iva: 0, monto: 1, id_egreso_stage: 1, url: "", id_user: 1 };
   const calls = {
     getTratamientos: () => actions.getTratamientos(1),
-    searchTratamientos: () => actions.searchTratamientos(1, "x"),
+    searchTratamientos: () => actions.searchTratamientos(1, "xx"),
     getTratamiento: () => actions.getTratamiento(1),
     getTratamientoDetalle: () => actions.getTratamientoDetalle(1),
     markTratamientoRevisado: () => actions.markTratamientoRevisado(1),
@@ -79,6 +90,7 @@ async function main() {
     getArchivosByEgreso: () => actions.getArchivosByEgreso(1),
     saveEgresoArchivo: () => actions.saveEgresoArchivo(form),
     getConsultasByTratamiento: () => actions.getConsultasByTratamiento(1),
+    getTratamientoResumen: () => actions.getTratamientoResumen(1),
     createConsultaOnicomicosis: () => actions.createConsultaOnicomicosis(form),
   };
   assert.deepEqual(Object.keys(calls).sort(), Object.keys(actions).sort());
@@ -95,7 +107,7 @@ async function main() {
     token = valid; user = { id_user: 2, id_empresa: 7, id_role: 1, sucursales_string: "1,2", status: 1, deleted_at: null };
     treatment = { id_paciente: 8, id_empresa: 7, id_sucursal: 1, id_especialista: 2 };
     parentId = 1; consultation = { id_empresa: 7, id_sucursal: 1, id_tratamiento: 1 }; consultationCandidates = undefined; expenseOrigin = "TRATAMIENTO"; expenseStillAccessible = true; podologoBranches = "1";
-    failQuery = false; authCalls = 0; businessCalls = []; consumptionCalls = 0;
+    failQuery = false; authCalls = 0; businessCalls = []; consumptionCalls = 0; listRows = [];
   }
   const scenarios: [string, () => void, number][] = [
     ["sin cookie", () => { token = undefined; }, 0],
@@ -107,7 +119,7 @@ async function main() {
     ["usuario eliminado", () => { user!.deleted_at = "2026-01-01"; }, 1],
     ["fallo de consulta", () => { failQuery = true; }, 1],
   ];
-  test("las 27 acciones rechazan sesiones inválidas antes de operaciones de negocio", async () => {
+  test("las acciones rechazan sesiones inválidas antes de operaciones de negocio", async () => {
     const originalError = console.error;
     console.error = () => {};
     try {
@@ -170,13 +182,31 @@ async function main() {
     for (const supplied of [undefined, 999]) {
       reset(); user!.id_role = 5;
       await actions.getTratamientos(1, supplied);
-      await actions.searchTratamientos(1, "x", supplied);
+      await actions.searchTratamientos(1, "xx", supplied);
       for (const call of businessCalls) {
         assert.equal(call.params?.id_especialista, 2);
         assert.equal(call.params?.id_empresa, 7);
         assert.match(call.sql, /t\.\[id_especialista\]\s*=\s*@id_especialista/);
       }
     }
+  });
+  test("páginas y validación de búsqueda y cursor", async () => {
+    reset();
+    listRows = Array.from({ length: 16 }, (_, index) => ({ id_tratamiento: 30 - index, cursor_created_at: "2026-01-01 12:00:00.003" }));
+    const page = await actions.getTratamientos(1);
+    assert.equal(page.items.length, 15);
+    assert.deepEqual(page.nextCursor, { createdAt: "2026-01-01 12:00:00.003", treatmentId: 16 });
+    assert.equal("cursor_created_at" in page.items[0], false);
+    await actions.searchTratamientos(1, " %_[ ", undefined, page.nextCursor);
+    assert.equal(businessCalls.at(-1)?.params?.q, "[%][_][[]");
+    assert.equal(businessCalls.at(-1)?.params?.cursor_id, 16);
+    for (const query of ["x", "x".repeat(101)]) await assert.rejects(() => actions.searchTratamientos(1, query));
+    for (const cursor of [{ createdAt: "2026-02-30 00:00:00.000", treatmentId: 1 }, { createdAt: "2026-01-01 00:00:00.001", treatmentId: 1 }, { createdAt: "null", treatmentId: 0 }]) {
+      await assert.rejects(() => actions.getTratamientos(1, undefined, cursor));
+    }
+    listRows = [{ id_tratamiento: 1, cursor_created_at: "null" }];
+    assert.equal((await actions.getTratamientos(1, undefined, { createdAt: "null", treatmentId: 2 })).nextCursor, null);
+    assert.equal((await actions.searchTratamientos(1, "  ")).items.length, 1);
   });
   test("recursos hijos requieren un tratamiento padre accesible", async () => {
     const originalError = console.error; console.error = () => {};
@@ -234,6 +264,21 @@ async function main() {
       await assert.rejects(() => actions.getArchivosByConsulta(1));
     }
     reset(); await actions.getArchivosByConsulta(1);
+  });
+  test("el resumen conserva filtros de consultas y no expone pagos al especialista externo", async () => {
+    reset();
+    assert.deepEqual(await actions.getTratamientoResumen(1), { numConsultas: 0, tienePagoTipo2: false });
+    const count = businessCalls.find(call => call.sql.includes("COUNT(*) AS numConsultas"))!;
+    assert.match(count.sql, /c\.\[id_empresa\]\s*=\s*@id_empresa/);
+    assert.match(count.sql, /c\.\[id_sucursal\]\s+IN\s*\(@sucursal0, @sucursal1\)/);
+    assert.match(count.sql, /c\.\[deleted_at\]\s+IS\s+NULL/);
+    assert.match(count.sql, /NOT EXISTS/);
+    reset(); user!.id_role = 5;
+    assert.deepEqual(await actions.getTratamientoResumen(1), { numConsultas: 0, tienePagoTipo2: null });
+    assert.ok(!businessCalls.some(call => call.sql.includes("id_tratamiento_pago_tipo")));
+    reset(); treatment!.id_empresa = 8;
+    await assert.rejects(() => actions.getTratamientoResumen(1));
+    assert.ok(!businessCalls.some(call => call.sql.includes("COUNT(*) AS numConsultas")));
   });
   test("archivos de consulta requieren un único tratamiento candidato autorizado", async () => {
     const valid = { id_empresa: 7, id_sucursal: 1, id_tratamiento: 1 };

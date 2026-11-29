@@ -80,15 +80,18 @@ export default function AccordionRecetas({ id_tratamiento, nombre_paciente, nomb
   const [recetas,   setRecetas  ] = useState<IRecetaTratamiento[]>([]);
   const [loading,   setLoading  ] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [error,     setError    ] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     getRecetasByTratamiento(id_tratamiento).then((rows) => {
-      setRecetas(rows);
-    }).catch(() => { setLoadError(true); setError("No se pudieron cargar las recetas o ya no tienes acceso."); })
-      .finally(() => setLoading(false));
-  }, [id_tratamiento]);
+      if (!cancelled) setRecetas(rows);
+    }).catch(() => { if (!cancelled) { setLoadError(true); setError("No se pudieron cargar las recetas o ya no tienes acceso."); } })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [id_tratamiento, retry]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -218,7 +221,7 @@ export default function AccordionRecetas({ id_tratamiento, nombre_paciente, nomb
 
           {error && (
             <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/30 dark:text-red-400">
-              {error}
+              {error} {loadError && <button type="button" className="font-semibold underline" onClick={() => { setError(null); setLoadError(false); setLoading(true); setRetry((value) => value + 1); }}>Reintentar</button>}
             </p>
           )}
 

@@ -1,0 +1,74 @@
+{
+  "measuredAt": "2026-11-29T00:16:17.082Z",
+  "conditions": "Una ejecución por consulta, caché sin limpiar; consulta de búsqueda an; sin filtro de especialista; una sucursal. Tiempo incluye red y transferencia. JSON UTF-8 aproximado, no tamaño HTTP.",
+  "metadata": {
+    "data_type": "datetime",
+    "max_length": 8,
+    "scale": 3,
+    "is_nullable": true
+  },
+  "counts": {
+    "total": "30",
+    "non_null": "30",
+    "nulls": "0"
+  },
+  "contextTreatments": "15",
+  "maxConsultations": "6",
+  "results": [
+    {
+      "name": "getTratamientos",
+      "elapsedMs": 423.47,
+      "rows": 13,
+      "jsonBytes": 4638,
+      "statistics": [
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 0 ms.",
+        "Table 'Worktable'. Scan count 52, logical reads 202, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Worktable'. Scan count 0, logical reads 0, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Egresos'. Scan count 13, logical reads 26, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Tratamiento_onicomicosis'. Scan count 7, logical reads 99, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'consultas'. Scan count 13, logical reads 356, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Tratamiento_onicomicosis_stages'. Scan count 1, logical reads 13, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'users'. Scan count 0, logical reads 32, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'pacientes'. Scan count 0, logical reads 30, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 211 ms.",
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 0 ms."
+      ],
+      "planSaved": true
+    },
+    {
+      "name": "searchTratamientos",
+      "elapsedMs": 276.12,
+      "rows": 8,
+      "jsonBytes": 2737,
+      "statistics": [
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 0 ms.",
+        "Table 'Tratamiento_onicomicosis'. Scan count 7, logical reads 99, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'consultas'. Scan count 8, logical reads 246, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Tratamiento_onicomicosis_stages'. Scan count 1, logical reads 8, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'users'. Scan count 0, logical reads 32, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Worktable'. Scan count 0, logical reads 0, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'pacientes'. Scan count 0, logical reads 30, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "\n SQL Server Execution Times:\n   CPU time = 16 ms,  elapsed time = 150 ms.",
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 0 ms."
+      ],
+      "planSaved": true
+    },
+    {
+      "name": "getConsultasByTratamiento",
+      "elapsedMs": 173.96,
+      "rows": 6,
+      "jsonBytes": 2606,
+      "statistics": [
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 0 ms.",
+        "Table 'sucursales'. Scan count 0, logical reads 12, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'users'. Scan count 0, logical reads 12, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Worktable'. Scan count 0, logical reads 0, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'Tratamiento_onicomicosis'. Scan count 1, logical reads 18, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "Table 'consultas'. Scan count 1, logical reads 22, physical reads 0, read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob read-ahead reads 0.",
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 55 ms.",
+        "\n SQL Server Execution Times:\n   CPU time = 0 ms,  elapsed time = 0 ms."
+      ],
+      "planSaved": true
+    }
+  ]
+}

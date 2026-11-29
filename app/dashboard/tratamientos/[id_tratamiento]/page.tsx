@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { use } from "react";
 import {
@@ -8,8 +8,7 @@ import {
   getArchivosByConsulta,
   markTratamientoRevisado,
   updateTratamientoStage,
-  hasPagoTipo2,
-  getConsultasByTratamiento,
+  getTratamientoResumen,
   createConsultaOnicomicosis,
 } from "@/app/dashboard/tratamientos/actions";
 import ConsultaModal from "@/app/dashboard/pacientes/[id]/expediente/componentes/ConsultaModal";
@@ -90,8 +89,13 @@ interface Props {
 export default function TratamientoDetallePage({ params }: Props) {
   const { id_tratamiento: id_str } = use(params);
   const id_tratamiento = Number(id_str);
+  return <TratamientoDetalle key={id_tratamiento} id_tratamiento={id_tratamiento} />;
+}
+
+function TratamientoDetalle({ id_tratamiento }: { id_tratamiento: number }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("solicitud");
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["solicitud"]));
 
   const { user, isLoading: authLoading }  = useAuth();
   const { selectedId } = useSucursal();
@@ -103,6 +107,9 @@ export default function TratamientoDetallePage({ params }: Props) {
   const [loading, setLoading]   = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [loadRevision, setLoadRevision] = useState(0);
+  const [summaryError, setSummaryError] = useState(false);
+  const summaryVersion = useRef(0);
 
   const [podologos, setPodologos]           = useState<IUser[]>([]);
   const [showConfirmCancel, setShowConfirmCancel] = useState(false);
@@ -120,28 +127,54 @@ export default function TratamientoDetallePage({ params }: Props) {
   const [savingConsulta,      setSavingConsulta     ] = useState(false);
   const [errorConsulta,       setErrorConsulta      ] = useState<string | null>(null);
 
+  const refreshSummary = useCallback(async () => {
+    const version = ++summaryVersion.current;
+    try {
+      const summary = await getTratamientoResumen(id_tratamiento);
+      if (version !== summaryVersion.current) return;
+      setTienePagoTipo2(summary.tienePagoTipo2 ?? false);
+      setNumConsultas(summary.numConsultas);
+      setSummaryError(false);
+    } catch {
+      if (version === summaryVersion.current) {
+        setTienePagoTipo2(false);
+        setNumConsultas(0);
+        setSummaryError(true);
+      }
+    }
+  }, [id_tratamiento]);
+
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
+    const versionRef = summaryVersion;
+    const version = ++versionRef.current;
     getTratamientoDetalle(id_tratamiento).then(async (row) => {
+      if (cancelled) return;
       if (!row) {
         setNotFound(true);
       } else {
         setDetalle(row as DetailRow);
-        const [imgs, tienePago, consultas] = await Promise.all([
+        const [imgs, resumen] = await Promise.all([
           getArchivosByConsulta(row.id_consulta),
-          user.id_role === 5 ? Promise.resolve(false) : hasPagoTipo2(id_tratamiento),
-          getConsultasByTratamiento(id_tratamiento),
+          getTratamientoResumen(id_tratamiento),
         ]);
+        if (cancelled) return;
         setArchivos(imgs);
-        setTienePagoTipo2(tienePago);
-        setNumConsultas(consultas.length);
+        if (version === summaryVersion.current) {
+          setTienePagoTipo2(resumen.tienePagoTipo2 ?? false);
+          setNumConsultas(resumen.numConsultas);
+          setSummaryError(false);
+        }
       }
       setLoading(false);
     }).catch(() => {
+      if (cancelled) return;
       setLoadError(true);
       setLoading(false);
     });
-  }, [id_tratamiento, user]);
+    return () => { cancelled = true; versionRef.current++; };
+  }, [id_tratamiento, user, loadRevision]);
 
   useEffect(() => {
     getPodologos().then(setPodologos).catch(console.error);
@@ -192,6 +225,7 @@ export default function TratamientoDetallePage({ params }: Props) {
       if (!result.ok) {
         setErrorConsulta(result.message ?? "Error al crear la consulta");
       } else {
+        void refreshSummary();
         if (detalle && detalle.id_stage <= 3) {
           await updateTratamientoStage(id_tratamiento, 4);
         }
@@ -217,6 +251,7 @@ export default function TratamientoDetallePage({ params }: Props) {
     return (
       <div className="p-6">
         <p role={loadError ? "alert" : undefined} className="text-red-700 dark:text-red-400">{loadError ? "No se pudo cargar el tratamiento. Intenta nuevamente." : "Tratamiento no encontrado."}</p>
+        {loadError && <button onClick={() => { setLoadError(false); setLoading(true); setLoadRevision((revision) => revision + 1); }} className="mt-4 mr-3 rounded-md bg-[#0051d5] px-4 py-2 text-sm font-medium text-white">Reintentar</button>}
         <button
           onClick={() => router.back()}
           className="mt-4 rounded-md bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 transition-colors"
@@ -230,6 +265,7 @@ export default function TratamientoDetallePage({ params }: Props) {
   return (
     <div className="p-4 sm:p-6">
       <div className="mb-5 flex flex-col gap-5 rounded-xl border border-[#c4c6d0] bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900 sm:p-6">
+        {summaryError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">No se pudo actualizar el resumen. <button type="button" onClick={() => void refreshSummary()} className="font-semibold underline">Reintentar</button></p>}
         <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => router.back()}
@@ -320,7 +356,7 @@ export default function TratamientoDetallePage({ params }: Props) {
               { id: "recetas", label: "Recetas" },
               { id: "consultas", label: "Consultas" },
             ].map((tab) => (
-              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} aria-current={activeTab === tab.id ? "page" : undefined}
+              <button key={tab.id} type="button" onClick={() => { setVisitedTabs((previous) => new Set(previous).add(tab.id)); setActiveTab(tab.id); }} aria-current={activeTab === tab.id ? "page" : undefined}
                 className={`px-6 py-3 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${activeTab === tab.id ? "border-[#0051d5] text-[#0051d5] dark:border-blue-400 dark:text-blue-400" : "border-transparent text-[#44474f] hover:text-[#0051d5] dark:text-zinc-400 dark:hover:text-blue-400"}`}
               >{tab.label}</button>
             ))}
@@ -333,29 +369,29 @@ export default function TratamientoDetallePage({ params }: Props) {
             onStageUpdated={() => setDetalle((prev) => prev ? { ...prev, id_stage: 2 } : prev)}
           /></div>
         {
-          user?.id_role !== 5 && 
+          user?.id_role !== 5 && visitedTabs.has("pagos") &&
           <>
           <div hidden={activeTab !== "pagos"}><AccordionPagos
               id_tratamiento={id_tratamiento}
               nombre_paciente={detalle.nombre_paciente}
-              onFirstPago={() => setTienePagoTipo2(true)}
+              onPagosChanged={() => void refreshSummary()}
               stage={detalle.id_stage}
             /></div>
           </>
         }
-        <div hidden={activeTab !== "egresos"}><AccordionEgresos id_tratamiento={id_tratamiento} stage={detalle.id_stage}/></div>
-        <div hidden={activeTab !== "recetas"}><AccordionRecetas
+        {visitedTabs.has("egresos") && <div hidden={activeTab !== "egresos"}><AccordionEgresos id_tratamiento={id_tratamiento} stage={detalle.id_stage}/></div>}
+        {visitedTabs.has("recetas") && <div hidden={activeTab !== "recetas"}><AccordionRecetas
           id_tratamiento={id_tratamiento}
           nombre_paciente={detalle.nombre_paciente}
           nombre_podologo={detalle.nombre_usuario}
           nombre_especialista={detalle.nombre_especialista}
           id_stage={detalle.id_stage}
           id_role={user?.id_role || 0}
-        /></div>
-        <div hidden={activeTab !== "consultas"}><AccordionConsultas
+        /></div>}
+        {visitedTabs.has("consultas") && <div hidden={activeTab !== "consultas"}><AccordionConsultas
           id_tratamiento={id_tratamiento}
           id_paciente={detalle.id_paciente}
-        /></div>
+        /></div>}
         </div>
       </div>
 

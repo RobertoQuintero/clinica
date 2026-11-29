@@ -8,6 +8,26 @@
 
 ## Resumen
 
+### Seguimiento — SPEC 112
+
+El listado y la búsqueda se acotaron a páginas de 15 tratamientos con cursor por fecha e identificador; la búsqueda valida su longitud y trata los comodines como texto. El detalle solicita un resumen autorizado y monta las pestañas al abrirlas. El cursor no congela los datos: las altas o modificaciones concurrentes pueden cambiar los resultados durante el recorrido.
+
+Las 14 pruebas de `tests/treatment-access.test.ts` pasaron con dependencias simuladas, así como TypeScript y ESLint. Cubren validación del cursor y búsqueda, tamaño de página y autorización del resumen; las comprobaciones adicionales de SQL y de interfaz se describen a continuación. Una navegación sin sesión al listado redirigió a `/login`; no se contó como prueba funcional autenticada.
+
+Las mediciones, planes y límites están en `audits/spec112-after/comparison.md`: la base tenía solo 30 tratamientos, con un máximo de 15 en el contexto medido; no permite concluir que el rendimiento mejore con datos representativos. No se modificaron índices. El manual existente no documenta las pantallas de Tratamientos, por lo que no se modificó.
+
+**Comprobación adicional del cursor:** `scripts/spec112-cursor-check.cjs` ejecutó en SQL Server el predicado extraído de ambas acciones sobre 40 filas generadas en una consulta de solo lectura. Recorrió tres páginas con fechas repetidas y nulas, sin omisiones ni duplicados. Esta prueba no ejecuta los joins ni la autorización de las acciones completas.
+
+**Navegación autenticada:** con una sesión válida de rol 4, una prueba de navegación comprobó el listado de 13 filas, la validación, búsqueda y limpieza, la apertura del detalle y las cuatro pestañas diferidas. Consultas efectuó una acción al abrirse y ninguna al volver a ella. La muestra no permitió comprobar «Cargar más» en el navegador; tampoco se modificaron registros para verificar la actualización del resumen tras mutaciones ni se simularon errores o respuestas obsoletas. Las demás pestañas se abrieron, pero no se contó cada lectura. El token se suministró mediante una variable de entorno.
+
+**Prueba adicional con registros sintéticos:** se crearon 40 tratamientos identificados como `PRUEBA SPEC112 NO USAR`, 36 en la sucursal 1 y 4 en la sucursal 2, con fechas repetidas y cuatro fechas nulas. Una prueba de integración ejecutó las acciones reales y SQL de solo lectura con una cookie simulada para el usuario 2: el listado recorrió 49 filas en cuatro páginas y la búsqueda recorrió las 36 filas de prueba en tres páginas, sin duplicados ni ausencias entre los registros creados. También comprobó la búsqueda literal de `%_[` y los cuatro registros de la sucursal 2. La cookie está simulada en el proceso; esta prueba no cubre el botón «Cargar más» ni las respuestas obsoletas o los reintentos en el navegador. Los datos sintéticos no son una muestra representativa para evaluar rendimiento.
+
+**Prueba aislada de la interfaz del listado:** `node scripts/spec112-list-ui.cjs` montó el componente real en Chromium con acciones y contexto simulados. Comprobó «Cargar más», respuestas de búsquedas en orden inverso, limpieza de búsqueda, cambio de sucursal con una respuesta anterior pendiente y recuperación tras rechazar una carga. Esta prueba controla las respuestas y no sustituye una navegación de extremo a extremo con sesión y base de datos; tampoco verifica errores del detalle ni actualizaciones del resumen.
+
+**Pruebas adicionales del detalle y resumen:** `node scripts/spec112-detail-ui.cjs` montó la página y los cuatro componentes de pestañas reales en Chromium, con acciones simuladas. Comprobó carga al primer acceso y conservación entre pestañas, conservación del formulario de pago, actualización visible del resumen tras crear un pago y una consulta simulados, y reintentos para detalle, resumen y las cuatro pestañas. Un fallo de recarga después de crear el pago no repitió la mutación; también se descartó una respuesta tardía al cambiar de tratamiento. `scripts/spec112-list-ui.cjs` comprobó además el reintento de una página posterior sin perder las filas existentes.
+
+Una prueba de integración ejecutó las acciones reales sobre el tratamiento sintético 31 con cookie simulada para el usuario 2: creó un pago tipo 2 de $1, comprobó que el resumen cambió de `false` a `true`, lo desactivó y comprobó el retorno a `false`. El pago sintético desactivado permanece como registro de auditoría. La creación de consulta y la respuesta del contador se simularon en la prueba de interfaz para no afectar inventario; no se ejecutó esa mutación completa contra SQL. Las pruebas de interfaz no sustituyen una prueba integral autenticada contra el servidor.
+
 ### Seguimiento — SPEC 110
 
 Se reforzó la resolución del tratamiento padre de consultas y archivos para rechazar relaciones inexistentes, contradictorias o múltiples. Los egresos, sus comprobantes, los listados y los datos derivados exigen además el origen `TRATAMIENTO` y un tratamiento autorizado. La migración `database/migrations/110-egresos-origen.sql` agrega el campo nullable; el usuario confirmó su aplicación en la base de pruebas. Debe aplicarse antes de desplegar el código que lo utiliza.

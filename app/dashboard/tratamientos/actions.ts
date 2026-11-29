@@ -1,7 +1,8 @@
 "use server";
 
 import db from "@/database/connection";
-import { ITratamientoOnicomicosis, ITratamientoOnicomicosisListRow } from "@/interfaces/tratamiento_onicomicosis";
+import { ITratamientoOnicomicosis, ITratamientoOnicomicosisListRow, TreatmentCursor, TreatmentPage } from "@/interfaces/tratamiento_onicomicosis";
+import { z } from "zod";
 import { IConsulta } from "@/interfaces/consulta";
 import { buildDate, toDBString } from "@/utils/date_helpper";
 import { applyConsultationConsumption } from "@/lib/inventory/consultationConsumption";
@@ -114,6 +115,36 @@ function denyExternal(user: ITreatmentSession) {
   if (user.id_role === 5) throw new Error("Sin permiso para esta operación");
 }
 
+const treatmentIdSchema = z.number().int().positive().max(2147483647);
+const treatmentCursorSchema = z.object({
+  createdAt: z.string().refine((value) => {
+    if (value === "null") return true;
+    const match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})$/.exec(value);
+    if (!match) return false;
+    const [, year, month, day, hour, minute, second, fraction] = match.map(Number);
+    if (year < 1753 || month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59 || ![0, 3, 7].includes(fraction % 10)) return false;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return day > 0 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }),
+  treatmentId: treatmentIdSchema,
+}).strict();
+
+function validateTreatmentPageInput(branchId: number, specialistId?: number, cursor?: TreatmentCursor | null) {
+  treatmentIdSchema.parse(branchId);
+  if (specialistId !== undefined) treatmentIdSchema.parse(specialistId);
+  return cursor == null ? null : treatmentCursorSchema.parse(cursor);
+}
+
+function treatmentPage(rows: (ITratamientoOnicomicosisListRow & { cursor_created_at: string })[]): TreatmentPage {
+  const hasMore = rows.length > 15;
+  const page = rows.slice(0, 15);
+  const last = page.at(-1);
+  return {
+    items: page.map(({ cursor_created_at: _cursor, ...item }) => item),
+    nextCursor: hasMore && last ? { createdAt: last.cursor_created_at, treatmentId: last.id_tratamiento } : null,
+  };
+}
+
 async function authorizeConsultation(id_consulta: number, user: ITreatmentSession) {
   const rows = await db.queryParams(
     `SELECT c.[id_empresa], c.[id_sucursal], t.[id_tratamiento]
@@ -137,19 +168,22 @@ async function authorizeConsultation(id_consulta: number, user: ITreatmentSessio
 
 export async function getTratamientos(
   id_sucursal: number,
-  id_especialista?: number
-): Promise<ITratamientoOnicomicosisListRow[]> {
+  id_especialista?: number,
+  cursor?: TreatmentCursor | null
+): Promise<TreatmentPage> {
   const { id_empresa, id_role, id_user, sucursales } = await getActiveUser();
   if (!sucursales.includes(id_sucursal)) throw new Error("Sin acceso a la sucursal");
+  const validCursor = validateTreatmentPageInput(id_sucursal, id_especialista, cursor);
   const especialista = id_role === 5 ? id_user : id_especialista;
   const especialistaFilter = especialista != null
     ? `AND t.[id_especialista] = @id_especialista AND t.[id_stage]<5`
     : ``;
   const data = await db.queryParams(
-    `SELECT TOP 15 t.[id_tratamiento],
+    `SELECT TOP 16 t.[id_tratamiento],
             t.[id_consulta],
             t.[id_stage],
             CONVERT(varchar(19), t.[created_at], 120) AS created_at,
+            COALESCE(CONVERT(varchar(23), t.[created_at], 121), 'null') AS cursor_created_at,
             LTRIM(RTRIM(
               p.[nombre] + ' ' + p.[apellido_paterno]
               + CASE WHEN p.[apellido_materno] IS NOT NULL AND p.[apellido_materno] <> ''
@@ -188,28 +222,39 @@ export async function getTratamientos(
          ON s.[id_stage] = t.[id_stage]
       WHERE 1=1
         ${especialistaFilter}
-      ORDER BY t.[created_at] DESC`,
-    { id_sucursal, id_empresa, ...(especialista != null ? { id_especialista: especialista } : {}) }
+        AND (@cursor_id IS NULL OR
+          (@cursor_date = 'null' AND t.[created_at] IS NULL AND t.[id_tratamiento] < @cursor_id) OR
+          (@cursor_date <> 'null' AND (t.[created_at] IS NULL OR t.[created_at] < CONVERT(datetime, NULLIF(@cursor_date, 'null'), 121)
+            OR (t.[created_at] = CONVERT(datetime, NULLIF(@cursor_date, 'null'), 121) AND t.[id_tratamiento] < @cursor_id))))
+      ORDER BY t.[created_at] DESC, t.[id_tratamiento] DESC`,
+    { id_sucursal, id_empresa, cursor_id: validCursor?.treatmentId ?? null, cursor_date: validCursor?.createdAt ?? null, ...(especialista != null ? { id_especialista: especialista } : {}) }
   );
-  return data as ITratamientoOnicomicosisListRow[];
+  return treatmentPage(data as (ITratamientoOnicomicosisListRow & { cursor_created_at: string })[]);
 }
 
 export async function searchTratamientos(
   id_sucursal: number,
   q: string,
-  id_especialista?: number
-): Promise<ITratamientoOnicomicosisListRow[]> {
+  id_especialista?: number,
+  cursor?: TreatmentCursor | null
+): Promise<TreatmentPage> {
   const { id_empresa, id_role, id_user, sucursales } = await getActiveUser();
   if (!sucursales.includes(id_sucursal)) throw new Error("Sin acceso a la sucursal");
+  const validCursor = validateTreatmentPageInput(id_sucursal, id_especialista, cursor);
+  const search = z.string().trim().max(100).parse(q);
+  if (search.length === 1) throw new Error("La búsqueda debe tener al menos 2 caracteres");
+  if (!search) return getTratamientos(id_sucursal, id_especialista, validCursor);
+  const escapedSearch = search.replace(/[%_\[]/g, "[$&]");
   const especialista = id_role === 5 ? id_user : id_especialista;
   const especialistaFilter = especialista != null
     ? `AND t.[id_especialista] = @id_especialista AND t.[id_stage]<5`
     : ``;
   const data = await db.queryParams(
-    `SELECT t.[id_tratamiento],
+    `SELECT TOP 16 t.[id_tratamiento],
             t.[id_consulta],
             t.[id_stage],
             CONVERT(varchar(19), t.[created_at], 120) AS created_at,
+            COALESCE(CONVERT(varchar(23), t.[created_at], 121), 'null') AS cursor_created_at,
             LTRIM(RTRIM(
               p.[nombre] + ' ' + p.[apellido_paterno]
               + CASE WHEN p.[apellido_materno] IS NOT NULL AND p.[apellido_materno] <> ''
@@ -251,10 +296,14 @@ export async function searchTratamientos(
         AND c.[id_sucursal] = @id_sucursal
         AND c.[id_empresa]  = @id_empresa
         ${especialistaFilter}
-      ORDER BY t.[created_at] DESC`,
-    { id_sucursal, id_empresa, q, ...(especialista != null ? { id_especialista: especialista } : {}) }
+        AND (@cursor_id IS NULL OR
+          (@cursor_date = 'null' AND t.[created_at] IS NULL AND t.[id_tratamiento] < @cursor_id) OR
+          (@cursor_date <> 'null' AND (t.[created_at] IS NULL OR t.[created_at] < CONVERT(datetime, NULLIF(@cursor_date, 'null'), 121)
+            OR (t.[created_at] = CONVERT(datetime, NULLIF(@cursor_date, 'null'), 121) AND t.[id_tratamiento] < @cursor_id))))
+      ORDER BY t.[created_at] DESC, t.[id_tratamiento] DESC`,
+    { id_sucursal, id_empresa, q: escapedSearch, cursor_id: validCursor?.treatmentId ?? null, cursor_date: validCursor?.createdAt ?? null, ...(especialista != null ? { id_especialista: especialista } : {}) }
   );
-  return data as ITratamientoOnicomicosisListRow[];
+  return treatmentPage(data as (ITratamientoOnicomicosisListRow & { cursor_created_at: string })[]);
 }
 
 export async function getTratamiento(
@@ -985,6 +1034,36 @@ export async function saveEgresoArchivo(data: {
 }
 
 // ─── consultas ────────────────────────────────────────────────────────────────
+
+export async function getTratamientoResumen(id_tratamiento: number): Promise<{ numConsultas: number; tienePagoTipo2: boolean | null }> {
+  const user = await getActiveUser();
+  await authorizeTreatment(id_tratamiento, user);
+  const branchParams = Object.fromEntries(user.sucursales.map((id, index) => [`sucursal${index}`, id]));
+  const branchPlaceholders = user.sucursales.map((_, index) => `@sucursal${index}`).join(", ");
+  const rows = await db.queryParams(
+    `SELECT COUNT(*) AS numConsultas
+       FROM [CentroPodologico].[dbo].[consultas] c
+      WHERE c.[id_tratamiento] = @id_tratamiento
+        AND NOT EXISTS (
+          SELECT 1 FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis] other
+           WHERE other.[id_consulta] = c.[id_consulta] AND other.[id_tratamiento] <> @id_tratamiento
+        )
+        AND c.[id_empresa] = @id_empresa
+        AND c.[id_sucursal] IN (${branchPlaceholders})
+        AND c.[deleted_at] IS NULL`,
+    { id_tratamiento, id_empresa: user.id_empresa, ...branchParams }
+  );
+  let tienePagoTipo2: boolean | null = null;
+  if (user.id_role !== 5) {
+    const payments = await db.queryParams(
+      `SELECT TOP 1 1 AS existe FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]
+        WHERE [id_tratamiento] = @id_tratamiento AND [id_tratamiento_pago_tipo] = 2 AND [status] = 1`,
+      { id_tratamiento }
+    );
+    tienePagoTipo2 = payments.length > 0;
+  }
+  return { numConsultas: Number(rows[0]?.numConsultas ?? 0), tienePagoTipo2 };
+}
 
 export async function getConsultasByTratamiento(
   id_tratamiento: number
