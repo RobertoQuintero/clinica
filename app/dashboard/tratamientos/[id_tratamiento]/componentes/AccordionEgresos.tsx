@@ -41,6 +41,7 @@ export default function AccordionEgresos({ id_tratamiento, stage }: Props) {
   const [metodos,     setMetodos]     = useState<{ idMetodoPago: number; descripcion: string }[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   // add
   const [adding,   setAdding]   = useState(false);
@@ -49,6 +50,7 @@ export default function AccordionEgresos({ id_tratamiento, stage }: Props) {
   const [addForm,  setAddForm]  = useState(EMPTY_FORM);
 
   useEffect(() => {
+    let cancelled = false;
     Promise.all([
       getEgresosByTratamiento(id_tratamiento),
       getEgresoTipos(),
@@ -56,13 +58,15 @@ export default function AccordionEgresos({ id_tratamiento, stage }: Props) {
       getMetodosPagoTratamiento(),
       getDefaultTotalTipo1(),
     ]).then(([rows, t, s, m, defMonto]) => {
+      if (cancelled) return;
       setEgresos(rows);
       setTipos(t);
       setStages(s);
       setMetodos(m);
       setAddForm({ ...EMPTY_FORM, id_egreso_tipo: t[0]?.id_egreso_tipo ?? 0, idMetodoPago: m[0]?.idMetodoPago ?? 0, id_egreso_stage: s[0]?.id_egreso_stage ?? 0, monto: defMonto });
-    }).catch(() => setLoadError(true)).finally(() => setLoadingData(false));
-  }, [id_tratamiento]);
+    }).catch(() => { if (!cancelled) setLoadError(true); }).finally(() => { if (!cancelled) setLoadingData(false); });
+    return () => { cancelled = true; };
+  }, [id_tratamiento, retry]);
 
   const handleAddChange = (field: keyof EgresoFormValues, value: number | string) => {
     setAddForm((f) => ({ ...f, [field]: value }));
@@ -97,7 +101,7 @@ export default function AccordionEgresos({ id_tratamiento, stage }: Props) {
           {loadingData ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">Cargando egresos…</p>
           ) : loadError ? (
-            <p role="alert" className="text-sm text-red-600">No se pudieron cargar los egresos o ya no tienes acceso.</p>
+            <p role="alert" className="text-sm text-red-600">No se pudieron cargar los egresos o ya no tienes acceso. <button type="button" className="font-semibold underline" onClick={() => { setLoadError(false); setLoadingData(true); setRetry((value) => value + 1); }}>Reintentar</button></p>
           ) : (
             <>
               {egresos.length === 0 && !adding && (

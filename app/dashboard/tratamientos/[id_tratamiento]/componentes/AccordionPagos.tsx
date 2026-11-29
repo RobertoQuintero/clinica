@@ -17,7 +17,7 @@ import { useAuth } from "@/contexts/AuthContext";
 interface Props {
   id_tratamiento:  number;
   nombre_paciente: string;
-  onFirstPago?:    () => void;
+  onPagosChanged?: () => void;
   stage?:          number;
 }
 
@@ -46,7 +46,7 @@ const buildPagoReceiptMessage = (pago: IPagoTratamientoRow, nombre_paciente: str
     // `*Referencia:* ${pago.referencia || "—"}`,
   ].join("\n");
 
-export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirstPago,stage }: Props) {
+export default function AccordionPagos({ id_tratamiento, nombre_paciente, onPagosChanged,stage }: Props) {
   const { user } = useAuth();
   const canEdit  = user?.id_role === 1 || user?.id_role === 4;
 
@@ -55,6 +55,7 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
   const [defaultTotal, setDefaultTotal] = useState(0);
   const [loadingData, setLoadingData]   = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   // Add payment form
   const [addingPago, setAddingPago]   = useState(false);
@@ -74,22 +75,26 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
   const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
     Promise.all([
       getPagosByTratamiento(id_tratamiento),
       getMetodosPagoTratamiento(),
       getDefaultTotalTipo1(),
     ]).then(([payments, mets, defTotal]) => {
+      if (cancelled) return;
       setPagos(payments);
       setMetodos(mets);
       setDefaultTotal(defTotal);
       setPagoForm({ total: defTotal, idMetodoPago: mets[0]?.idMetodoPago ?? 0, referencia: "" });
-    }).catch(() => setLoadError(true)).finally(() => setLoadingData(false));
-  }, [id_tratamiento]);
+    }).catch(() => { if (!cancelled) setLoadError(true); }).finally(() => { if (!cancelled) setLoadingData(false); });
+    return () => { cancelled = true; };
+  }, [id_tratamiento, retry]);
 
   const handleAddPago = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingPago(true);
     setPagoError("");
+    try {
     const result = await createPagoTratamiento({
       id_tratamiento,
       total:        pagoForm.total,
@@ -97,15 +102,16 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
       referencia:   pagoForm.referencia,
     });
     if (result.ok) {
-      const updated = await getPagosByTratamiento(id_tratamiento);
-      onFirstPago?.();
-      setPagos(updated);
+      onPagosChanged?.();
       setPagoForm({ total: defaultTotal, idMetodoPago: metodos[0]?.idMetodoPago ?? 0, referencia: "" });
       setAddingPago(false);
+      try { setPagos(await getPagosByTratamiento(id_tratamiento)); }
+      catch { setLoadError(true); }
     } else {
       setPagoError(result.message ?? "Error al guardar");
     }
-    setSavingPago(false);
+    } catch { setPagoError("No se pudo guardar el pago. Intenta de nuevo."); }
+    finally { setSavingPago(false); }
   };
 
   const openEdit = (p: IPagoTratamientoRow) => {
@@ -119,6 +125,7 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
     if (editingId === null) return;
     setSavingEdit(true);
     setEditError("");
+    try {
     const result = await updatePagoTratamiento({
       id_tratamiento_pago: editingId,
       total:               editForm.total,
@@ -126,28 +133,32 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
       referencia:          editForm.referencia,
     });
     if (result.ok) {
-      const updated = await getPagosByTratamiento(id_tratamiento);
-      setPagos(updated);
       setEditingId(null);
+      try { setPagos(await getPagosByTratamiento(id_tratamiento)); }
+      catch { setLoadError(true); }
     } else {
       setEditError(result.message ?? "Error al actualizar");
     }
-    setSavingEdit(false);
+    } catch { setEditError("No se pudo actualizar el pago. Intenta de nuevo."); }
+    finally { setSavingEdit(false); }
   };
 
   const handleDeleteConfirm = async () => {
     if (deleteId === null) return;
     setDeletingPago(true);
     setDeleteError("");
+    try {
     const result = await deletePagoTratamiento(deleteId);
     if (result.ok) {
-      const updated = await getPagosByTratamiento(id_tratamiento);
-      setPagos(updated);
+      onPagosChanged?.();
       setDeleteId(null);
+      try { setPagos(await getPagosByTratamiento(id_tratamiento)); }
+      catch { setLoadError(true); }
     } else {
       setDeleteError(result.message ?? "Error al eliminar");
     }
-    setDeletingPago(false);
+    } catch { setDeleteError("No se pudo eliminar el pago. Intenta de nuevo."); }
+    finally { setDeletingPago(false); }
   };
 
   return (
@@ -159,7 +170,7 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
             {loadingData ? (
               <p className="text-sm text-zinc-500 dark:text-zinc-400">Cargando pagos…</p>
             ) : loadError ? (
-              <p role="alert" className="text-sm text-red-600">No se pudieron cargar los pagos o ya no tienes acceso.</p>
+              <p role="alert" className="text-sm text-red-600">No se pudieron cargar los pagos o ya no tienes acceso. <button type="button" className="font-semibold underline" onClick={() => { setLoadError(false); setLoadingData(true); setRetry((value) => value + 1); }}>Reintentar</button></p>
             ) : (
               <>
                 {/* Payments table */}

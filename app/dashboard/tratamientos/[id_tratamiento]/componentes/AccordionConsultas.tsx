@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IConsulta } from "@/interfaces/consulta";
 import {
   getConsultasByTratamiento,
@@ -24,6 +24,8 @@ export default function AccordionConsultas({ id_tratamiento, id_paciente }: Prop
   const [consultas, setConsultas]   = useState<IConsulta[]>([]);
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const requestRef = useRef<{ retry: number; promise: Promise<IConsulta[]> } | null>(null);
 
   // Modal properties for image slider
   const [modalOpen, setModalOpen]   = useState(false);
@@ -33,17 +35,24 @@ export default function AccordionConsultas({ id_tratamiento, id_paciente }: Prop
   const [imageNotice, setImageNotice] = useState<{ type: "info" | "error"; message: string } | null>(null);
 
   useEffect(() => {
-    getConsultasByTratamiento(id_tratamiento)
+    let cancelled = false;
+    if (!requestRef.current || requestRef.current.retry !== retry) {
+      requestRef.current = { retry, promise: getConsultasByTratamiento(id_tratamiento) };
+    }
+    requestRef.current.promise
       .then((rows) => {
+        if (cancelled) return;
         setConsultas(rows);
         setLoading(false);
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error(err);
         setError("Error al cargar las consultas");
         setLoading(false);
       });
-  }, [id_tratamiento]);
+    return () => { cancelled = true; };
+  }, [id_tratamiento, retry]);
 
   const handleVerImagenes = async (id_consulta: number) => {
     if (fetchingImgs) return;
@@ -85,14 +94,14 @@ export default function AccordionConsultas({ id_tratamiento, id_paciente }: Prop
               </div>
             )}
             {error && (
-              <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/30 dark:text-red-400">
-                {error}
+              <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-900/30 dark:text-red-400">
+                {error} <button type="button" className="font-semibold underline" onClick={() => { setError(null); setLoading(true); setRetry((value) => value + 1); }}>Reintentar</button>
               </p>
             )}
 
             {loading ? (
               <p className="text-sm text-zinc-400">Cargando consultas…</p>
-            ) : consultas.length === 0 ? (
+            ) : error ? null : consultas.length === 0 ? (
               <p className="text-sm text-zinc-400">Sin consultas registradas para este tratamiento.</p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-[#c4c6d0] dark:border-zinc-700">

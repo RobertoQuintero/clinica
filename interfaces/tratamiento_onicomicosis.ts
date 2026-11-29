@@ -33,6 +33,9 @@ export interface ITratamientoOnicomicosisListRow {
   whatsapp_paciente:   string | null;
 }
 
+export type TreatmentCursor = { createdAt: string; treatmentId: number };
+export type TreatmentPage = { items: ITratamientoOnicomicosisListRow[]; nextCursor: TreatmentCursor | null };
+
 export interface ITratamientoPagoOnicomicosis {
   id_tratamiento_pago:      number;
   id_tratamiento:           number;
