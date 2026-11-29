@@ -27,6 +27,14 @@ const fmtDatetime = (val: string) => {
     .toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" });
 };
 
+const motivoBloqueo = (state: string) => ({
+  PREPARED: "Facturación preparada",
+  ISSUING: "Facturación en proceso",
+  UNCERTAIN: "Resultado de facturación pendiente de confirmar",
+  ISSUED: "Pago vinculado a un CFDI",
+  CANCELLATION_PENDING: "Cancelación del CFDI pendiente de confirmar",
+}[state] ?? "Pago bloqueado por facturación");
+
 const buildPagoReceiptMessage = (pago: IPagoTratamientoRow, nombre_paciente: string): string =>
   [
     "*TRATAMIENTO ONICOMICOSIS*",
@@ -256,6 +264,7 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
                               </td>
                               <td className="px-4 py-2 text-zinc-700 dark:text-zinc-300">
                                 {p.nombre_tipo}
+                                {p.bloqueo_facturacion && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{motivoBloqueo(p.bloqueo_facturacion)}</p>}
                               </td>
                               <td className="px-4 py-2 text-right font-medium text-[#0b1c30] dark:text-zinc-100">
                                 ${Number(p.total).toLocaleString("es-MX", { minimumFractionDigits: 2 })}
@@ -278,14 +287,14 @@ export default function AccordionPagos({ id_tratamiento, nombre_paciente, onFirs
                                 <td className="px-4 py-2">
                                   <div className="flex items-center justify-center gap-2">
                                     <button
-                                      disabled={stage!==undefined && stage>=5}
+                                      disabled={Boolean(p.bloqueo_facturacion) || (stage!==undefined && stage>=5)}
                                       onClick={() => openEdit(p)}
                                       className="rounded-md bg-[#eff4ff] px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 transition-colors"
                                     >
                                       Editar
                                     </button>
                                     <button
-                                      disabled={stage!==undefined && stage>=5}
+                                      disabled={Boolean(p.bloqueo_facturacion) || (stage!==undefined && stage>=5)}
                                       onClick={() => { setDeleteId(p.id_tratamiento_pago); setDeleteError(""); }}
                                       className="rounded-md bg-red-50 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 transition-colors"
                                     >

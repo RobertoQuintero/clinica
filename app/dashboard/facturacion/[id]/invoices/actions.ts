@@ -23,15 +23,17 @@
 
 import { revalidatePath } from "next/cache";
 import type { Invoice } from "facturapi";
+import { InvoiceStatus } from "facturapi";
 
 import db from "@/database/connection";
 import { ActionResult } from "@/app/actions/auth";
 import { requireBillingAccess } from "@/lib/auth/session";
-import { getOrgClient } from "@/lib/billing/facturapiClient";
+import { getOrgClient, getOrgClientForStoredMode } from "@/lib/billing/facturapiClient";
 import { toUserMessage } from "@/lib/billing/errors";
 import { CreateInvoiceSchema, CancelInvoiceSchema, SendInvoiceEmailSchema, CreateInvoiceInput } from "@/lib/billing/schemas";
 import { getOrganizationByUid, writeAuditEntry } from "@/lib/billing/organizationsRepository";
-import { clearInvoiceStamp } from "@/lib/billing/billableOperations";
+import { clearInvoiceStamp, clearReservedTreatmentInvoice } from "@/lib/billing/billableOperations";
+import { transitionTreatmentAttempt } from "@/lib/billing/treatmentInvoiceAttempts";
 
 function toFacturapiInvoicePayload(data: CreateInvoiceInput): Record<string, unknown> {
   const payload: Record<string, unknown> = {
@@ -162,10 +164,21 @@ export async function cancelInvoiceAction(
       return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos" };
     }
 
-    const client = await getOrgClient(uid, id_empresa);
+    const attempts = await db.queryParams(
+      `SELECT attempt_id, state, mode FROM BILLING.treatment_invoice_attempts
+        WHERE id_empresa = @id_empresa AND org_uid = @uid AND facturapi_id = @invoiceId AND reservation_active = 1`,
+      { id_empresa, uid, invoiceId: parsed.data.invoiceId }
+    );
+    if (attempts.length > 1) throw new Error("El CFDI tiene varios intentos activos.");
+    const attempt = attempts[0];
+    const client = attempt ? await getOrgClientForStoredMode(uid, id_empresa, attempt.mode === "live") : await getOrgClient(uid, id_empresa);
+    if (attempt) {
+      if (attempt.state !== "ISSUED") throw new Error("El intento requiere reconciliación antes de cancelar.");
+      await db.transaction((tx) => transitionTreatmentAttempt(tx, attempt.attempt_id, "ISSUED", "CANCELLATION_PENDING"));
+    }
     const invoice = await client.invoices.cancel(parsed.data.invoiceId, { motive: parsed.data.motive });
 
-    const mode = await resolveMode(uid, id_empresa);
+    const mode = attempt ? attempt.mode : await resolveMode(uid, id_empresa);
     // Cancelar devuelve los cobros a pendientes (spec 34): `clearInvoiceStamp` limpia
     // `facturado`/`uuid_cfdi` en `dbo.pagos` y `dbo.Tratamiento_onicomicosis_pagos`
     // dentro de la misma transacción que la entrada de `audit_log`, para que nunca
@@ -173,7 +186,12 @@ export async function cancelInvoiceAction(
     // Una factura ajena a la pestaña Por facturar (`uuid` que ninguna fila
     // referencia) no afecta ninguna fila.
     await db.transaction(async (tx) => {
-      await clearInvoiceStamp(tx, invoice.uuid);
+      if (invoice.status === InvoiceStatus.CANCELED) {
+        if (attempt) {
+          await clearReservedTreatmentInvoice(tx, attempt.attempt_id, invoice.uuid);
+          await transitionTreatmentAttempt(tx, attempt.attempt_id, "CANCELLATION_PENDING", "CANCELLED");
+        } else await clearInvoiceStamp(tx, invoice.uuid);
+      }
       await writeAuditEntry(tx, {
         id_empresa,
         id_user,

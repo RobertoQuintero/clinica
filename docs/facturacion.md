@@ -133,6 +133,40 @@ and not with the other three.
 - `invoice.create`/`invoice.cancel` are reused as-is — no new `audit_log` action was added;
   `source`/`source_id` travel in `invoice.create`'s `detail` (see catalog below).
 
+### Treatment payment protection (spec 111)
+
+- Apply `database/migrations/111-treatment-invoice-attempts.sql` before deploying the
+  application. `BILLING.treatment_invoice_attempts` persists each attempt and
+  `BILLING.treatment_invoice_attempt_payments` its payment snapshot. A reservation is
+  unique per treatment and payment type, regardless of issuer or Test/Live mode.
+  `lib/billing/treatmentInvoiceAttempts.ts` coordinates reservations and payment writers
+  in SQL transactions; provider calls happen outside those transactions.
+- Before stamping, the action reserves the group and captures its active payments, total
+  and payment form. Creation, editing and deletion of payments in that group respect the
+  reservation. Inactive payments and historical payments with `facturado = 1` or a
+  nonempty `uuid_cfdi` cannot be edited or deleted even without an attempt record. The
+  treatment payment controls show the reason when editing or deletion is blocked.
+- `PREPARED`, `ISSUING`, `UNCERTAIN`, `ISSUED` and `CANCELLATION_PENDING` retain the
+  reservation. Only `FAILED` with definitive evidence that no invoice was issued, or
+  `CANCELLED` after confirmed cancellation, releases it. Timeouts and inconclusive provider
+  responses do not release it. The currently recognized definitive issuance rejection is
+  a Facturapi HTTP 400 with `invoice_stamping_validation_error`; other errors are treated
+  conservatively as uncertain. Inline invoice prices include tax so the invoice total
+  matches the captured payment total.
+- Por facturar displays pending attempts and offers a result query using the original
+  issuer, mode and provider reference; it does not issue a replacement invoice. When the
+  result cannot be established, keep the reservation and investigate with provider
+  evidence; do not release it merely because time has elapsed. Cancellation pending or
+  failing likewise keeps payments blocked. A `PREPARED` attempt is displayed as blocked
+  but has no result-query action; recovery of an interrupted preparation requires
+  investigation and is not automated.
+- Test evidence and reproduction steps are in `tests/spec111-procedimiento.md`. Real
+  Test stamping, concurrent requests and confirmed cancellation were exercised; lost
+  responses and local persistence failures were simulated, and recovery after a process
+  exit was checked independently. A real network interruption, application-server restart
+  and actual pending provider response remain unverified. Attempt
+  `2c54daef-dafb-4adf-abe6-9649e716cebf` remains uncertain in the test environment.
+
 ## Payroll issuer (spec 72)
 
 The organization that stamps the company's payroll CFDI (Nómina 1.2) is a local flag on

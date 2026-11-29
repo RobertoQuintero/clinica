@@ -501,6 +501,7 @@ export type BillingAuditAction =
   | "mode.set_test"
   | "invoice.create"
   | "invoice.cancel"
+  | "invoice.reconcile"
   | "invoice.email"
   | "invoice.pdf"
   | "org.upload_logo"

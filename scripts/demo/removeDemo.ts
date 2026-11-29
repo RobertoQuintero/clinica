@@ -50,6 +50,36 @@ export async function removeDemoOrganization(tx: ITransactionClient): Promise<vo
 
   await assertDemoOwnership(tx, id_empresa);
 
+  // El borrado demo también respeta los bloqueos fiscales de cada grupo.
+  const paymentGroups = await tx.queryParams(
+    `SELECT DISTINCT p.id_tratamiento, p.id_tratamiento_pago_tipo
+       FROM dbo.Tratamiento_onicomicosis_pagos p
+       JOIN dbo.Tratamiento_onicomicosis t ON t.id_tratamiento = p.id_tratamiento
+       JOIN dbo.consultas c ON c.id_consulta = t.id_consulta
+      WHERE c.id_empresa = @id_empresa
+      ORDER BY p.id_tratamiento, p.id_tratamiento_pago_tipo`, { id_empresa }
+  );
+  for (const group of paymentGroups) {
+    if (group.id_tratamiento_pago_tipo == null) throw new Error("Pago demo sin tipo; no se puede borrar.");
+    const resource = `treatment-invoice:${group.id_tratamiento}:${group.id_tratamiento_pago_tipo}`;
+    const result = await tx.queryParams(
+      `DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = @resource,
+       @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+       SELECT @result AS result`, { resource }
+    );
+    if (!result.length || Number(result[0].result) < 0) throw new Error("No se pudo bloquear el grupo de pagos demo.");
+    const blocked = await tx.queryParams(
+      `SELECT TOP 1 1 AS blocked FROM dbo.Tratamiento_onicomicosis_pagos p
+        WHERE p.id_tratamiento = @treatmentId AND p.id_tratamiento_pago_tipo = @paymentType
+          AND (ISNULL(p.status, 0) <> 1 OR ISNULL(p.facturado, 0) <> 0 OR NULLIF(LTRIM(RTRIM(p.uuid_cfdi)), '') IS NOT NULL
+            OR EXISTS (SELECT 1 FROM BILLING.treatment_invoice_attempts a
+                        WHERE a.id_tratamiento = p.id_tratamiento AND a.id_tratamiento_pago_tipo = p.id_tratamiento_pago_tipo
+                          AND a.reservation_active = 1))`,
+      { treatmentId: group.id_tratamiento, paymentType: group.id_tratamiento_pago_tipo }
+    );
+    if (blocked.length) throw new Error("La empresa demo contiene pagos protegidos y no puede borrarse.");
+  }
+
   // -- Paso 3: inventario, consultas/tratamientos y ventas, antes de llegar a pacientes/productos --
   await tx.queryParams(
     `DELETE k

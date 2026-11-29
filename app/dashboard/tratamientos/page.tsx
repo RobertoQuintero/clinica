@@ -22,7 +22,7 @@ export default function TratamientosPage() {
 
   // El rol 5 (médico externo) solo ve sus propios tratamientos.
   const especialistaId = user?.id_role === 5 ? user.id_user : null;
-  const tratamientosData = useAsyncData([selectedId, especialistaId], () =>
+  const tratamientosData = useAsyncData(selectedId > 0 ? [selectedId, especialistaId] : null, () =>
     getTratamientos(selectedId, especialistaId ?? undefined),
   );
   const { reload: reloadTratamientos } = tratamientosData;
@@ -37,11 +37,11 @@ export default function TratamientosPage() {
   const tratamientos: ITratamientoOnicomicosisListRow[] = searched
     ? searchResults
     : (tratamientosData.data ?? []);
-  const loading = searched ? searchLoading : tratamientosData.loading;
+  const loading = selectedId <= 0 || (searched ? searchLoading : tratamientosData.loading);
   const hasError = searched ? searchError : Boolean(tratamientosData.error);
 
   const handleSearchEnter = async (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter" || search.length < 3) return;
+    if (e.key !== "Enter" || search.length < 3 || selectedId <= 0) return;
     setSearchLoading(true);
     setSearchError(false);
     setSearched(true);

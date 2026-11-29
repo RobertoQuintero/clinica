@@ -532,6 +532,22 @@ async function seedOnychomycosisTreatment(
     { tipo: 2, total: 1500, minutesAfter: 15 },
   ] as const;
 
+  for (const paymentType of [1, 2]) {
+    const result = await tx.queryParams(
+      `DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = @resource,
+       @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+       SELECT @result AS result`,
+      { resource: `treatment-invoice:${id_tratamiento}:${paymentType}` }
+    );
+    if (!result.length || Number(result[0].result) < 0) throw new Error("No se pudo bloquear el grupo de pagos demo.");
+    const reserved = await tx.queryParams(
+      `SELECT TOP 1 1 AS blocked FROM BILLING.treatment_invoice_attempts
+        WHERE id_tratamiento = @id_tratamiento AND id_tratamiento_pago_tipo = @paymentType
+          AND reservation_active = 1`, { id_tratamiento, paymentType }
+    );
+    if (reserved.length) throw new Error("El cobro demo está reservado para facturación.");
+  }
+
   const basePagoId = await fetchNextId(
     tx,
     "[CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]",
