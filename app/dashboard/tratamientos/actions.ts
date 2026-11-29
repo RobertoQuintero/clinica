@@ -8,6 +8,8 @@ import { applyConsultationConsumption } from "@/lib/inventory/consultationConsum
 import { createWebId } from "@/utils/random";
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
+import { assertTreatmentGroupAvailable, assertTreatmentPaymentMutable, lockTreatmentPaymentGroup } from "@/lib/billing/treatmentInvoiceAttempts";
+import { ITransactionClient } from "@/database/connection";
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET_SEED!);
 
@@ -79,6 +81,18 @@ async function authorizePayment(id_tratamiento_pago: number, user: ITreatmentSes
   );
   if (!rows.length) throw new Error("Sin acceso al pago");
   await authorizeTreatment(rows[0].id_tratamiento, user);
+}
+
+async function lockPaymentForMutation(tx: ITransactionClient, paymentId: number) {
+  const rows = await tx.queryParams(
+    `SELECT id_tratamiento, id_tratamiento_pago_tipo FROM dbo.Tratamiento_onicomicosis_pagos
+      WHERE id_tratamiento_pago = @paymentId`, { paymentId }
+  );
+  if (!rows.length || rows[0].id_tratamiento_pago_tipo == null) throw new Error("Pago no disponible.");
+  const group = { treatmentId: Number(rows[0].id_tratamiento), paymentType: Number(rows[0].id_tratamiento_pago_tipo) };
+  await lockTreatmentPaymentGroup(tx, group);
+  await assertTreatmentGroupAvailable(tx, group);
+  await assertTreatmentPaymentMutable(tx, paymentId);
 }
 
 async function authorizeExpense(id_egreso: number, user: ITreatmentSession) {
@@ -404,6 +418,11 @@ export interface IPagoTratamientoRow {
   referencia:               string;
   nombre_metodo:            string;
   nombre_tipo:              string;
+  facturado:                boolean;
+  uuid_cfdi:                string | null;
+  billing_locked:           boolean;
+  billing_lock_reason:      string | null;
+  bloqueo_facturacion:      string | null;
 }
 
 export async function getPagosByTratamiento(
@@ -419,12 +438,26 @@ export async function getPagosByTratamiento(
             CONVERT(varchar(19), p.[created_at], 120) AS created_at,
             ISNULL(p.[referencia], '') AS referencia,
             ISNULL(mp.[descripcion], '—') AS nombre_metodo,
-            ISNULL(tp.[name], '—') AS nombre_tipo
+            ISNULL(tp.[name], '—') AS nombre_tipo,
+            ISNULL(p.facturado, 0) AS facturado,
+            p.uuid_cfdi,
+            CAST(CASE WHEN a.state IS NOT NULL OR ISNULL(p.facturado, 0) = 1
+                            OR NULLIF(LTRIM(RTRIM(p.uuid_cfdi)), '') IS NOT NULL
+                      THEN 1 ELSE 0 END AS bit) AS billing_locked,
+            CASE WHEN a.state IS NOT NULL THEN a.state
+                 WHEN ISNULL(p.facturado, 0) = 1 OR NULLIF(LTRIM(RTRIM(p.uuid_cfdi)), '') IS NOT NULL THEN 'ISSUED'
+                 ELSE NULL END AS billing_lock_reason,
+            CASE WHEN a.state IS NOT NULL THEN a.state
+                 WHEN ISNULL(p.facturado, 0) = 1 OR NULLIF(LTRIM(RTRIM(p.uuid_cfdi)), '') IS NOT NULL THEN 'ISSUED'
+                 ELSE NULL END AS bloqueo_facturacion
        FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos] p
   LEFT JOIN [CentroPodologico].[dbo].[MetodosPagos] mp
          ON mp.[idMetodoPago] = p.[idMetodoPago]
   LEFT JOIN [CentroPodologico].[dbo].[Tratamiento_pagos_tipos] tp
          ON tp.[id_tratamiento_pago_tipo] = p.[id_tratamiento_pago_tipo]
+  OUTER APPLY (SELECT TOP (1) state FROM BILLING.treatment_invoice_attempts a
+        WHERE a.id_tratamiento = p.id_tratamiento AND a.id_tratamiento_pago_tipo = p.id_tratamiento_pago_tipo
+          AND a.reservation_active = 1) a
       WHERE p.[id_tratamiento] = @id_tratamiento
         AND p.[status] = 1
       ORDER BY p.[created_at] ASC`,
@@ -479,10 +512,14 @@ export async function createPagoTratamiento(data: {
     const created_at  = buildDate(new Date());
     const webid       = createWebId(10);
 
-    await db.queryParams(
+    await db.transaction(async (tx) => {
+    const group = { treatmentId: Number(data.id_tratamiento), paymentType: 2 };
+    await lockTreatmentPaymentGroup(tx, group);
+    await assertTreatmentGroupAvailable(tx, group);
+    await tx.queryParams(
       `DECLARE @id_pago INT =
          (SELECT ISNULL(MAX([id_tratamiento_pago]), 0) + 1
-            FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos])
+            FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos] WITH (UPDLOCK, HOLDLOCK))
 
        INSERT INTO [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]
          ([id_tratamiento_pago],[id_tratamiento],[total],[idMetodoPago],
@@ -504,6 +541,7 @@ export async function createPagoTratamiento(data: {
         webid,
       }
     );
+    }, { serializable: true });
     return { ok: true };
   } catch (e) {
     console.error(e);
@@ -533,12 +571,15 @@ export async function deletePagoTratamiento(
     const user = await getActiveUser();
     requireRole(user, [1, 4]);
     await authorizePayment(id_tratamiento_pago, user);
-    await db.queryParams(
+    await db.transaction(async (tx) => {
+    await lockPaymentForMutation(tx, id_tratamiento_pago);
+    await tx.queryParams(
       `UPDATE [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]
           SET [status] = 0
         WHERE [id_tratamiento_pago] = @id_tratamiento_pago`,
       { id_tratamiento_pago }
     );
+    }, { serializable: true });
     return { ok: true };
   } catch (e) {
     console.error(e);
@@ -556,7 +597,9 @@ export async function updatePagoTratamiento(data: {
     const user = await getActiveUser();
     requireRole(user, [1, 4]);
     await authorizePayment(data.id_tratamiento_pago, user);
-    await db.queryParams(
+    await db.transaction(async (tx) => {
+    await lockPaymentForMutation(tx, Number(data.id_tratamiento_pago));
+    await tx.queryParams(
       `UPDATE [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]
           SET [total]        = @total,
               [idMetodoPago] = @idMetodoPago,
@@ -569,6 +612,7 @@ export async function updatePagoTratamiento(data: {
         referencia:          data.referencia,
       }
     );
+    }, { serializable: true });
     return { ok: true };
   } catch (e) {
     console.error(e);

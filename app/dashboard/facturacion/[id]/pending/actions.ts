@@ -12,11 +12,13 @@
 
 import { revalidatePath } from "next/cache";
 import type { Invoice, Product } from "facturapi";
+import { InvoiceStatus } from "facturapi";
+import { randomUUID } from "crypto";
 
 import db from "@/database/connection";
 import { ActionResult } from "@/app/actions/auth";
 import { requireBillingAccess } from "@/lib/auth/session";
-import { getOrgClient } from "@/lib/billing/facturapiClient";
+import { getOrgClient, getOrgClientForStoredMode } from "@/lib/billing/facturapiClient";
 import { toUserMessage } from "@/lib/billing/errors";
 import { CreateBillableInvoiceSchema } from "@/lib/billing/schemas";
 import { getOrganizationByUid, writeAuditEntry } from "@/lib/billing/organizationsRepository";
@@ -24,7 +26,11 @@ import {
   listBillableOperations,
   resolveBillableOperation,
   markOperationInvoiced,
+  markReservedTreatmentPaymentsInvoiced,
+  clearReservedTreatmentInvoice,
+  TREATMENT_PAYMENT_TYPE_BY_SOURCE,
 } from "@/lib/billing/billableOperations";
+import { isDefinitiveStampingFailure, reserveTreatmentInvoice, transitionTreatmentAttempt } from "@/lib/billing/treatmentInvoiceAttempts";
 import { IBillableOperation } from "@/interfaces/organization";
 
 /**
@@ -38,6 +44,90 @@ async function assertOwnedOrganization(uid: string, idEmpresa: number) {
     throw new Error("Organización no encontrada en la base de datos");
   }
   return organization;
+}
+
+export interface PendingTreatmentAttempt {
+  attempt_id: string;
+  id_tratamiento: number;
+  id_tratamiento_pago_tipo: number;
+  state: string;
+  mode: string;
+  total: number;
+  created_at: string;
+}
+
+export async function listPendingTreatmentAttemptsAction(uid: string, branchId: number): Promise<ActionResult<PendingTreatmentAttempt[]>> {
+  try {
+    const { id_empresa } = await requireBillingAccess();
+    await assertOwnedOrganization(uid, id_empresa);
+    const rows = await db.queryParams(
+      `SELECT a.attempt_id, a.id_tratamiento, a.id_tratamiento_pago_tipo, a.state, a.mode, a.total,
+              CONVERT(varchar(19), a.created_at, 120) AS created_at
+         FROM BILLING.treatment_invoice_attempts a
+         JOIN dbo.Tratamiento_onicomicosis t ON t.id_tratamiento = a.id_tratamiento
+         JOIN dbo.consultas c ON c.id_consulta = t.id_consulta
+        WHERE a.id_empresa = @id_empresa AND a.org_uid = @uid AND c.id_empresa = @id_empresa
+          AND c.id_sucursal = @branchId AND a.reservation_active = 1
+          AND a.state IN ('PREPARED', 'ISSUING', 'UNCERTAIN', 'CANCELLATION_PENDING')
+        ORDER BY a.created_at DESC`, { id_empresa, uid, branchId }
+    );
+    return { ok: true, data: rows as PendingTreatmentAttempt[] };
+  } catch (err) { return { ok: false, message: toUserMessage(err) }; }
+}
+
+/** Consulta el intento original sin repetir la emisión. */
+export async function reconcileTreatmentInvoiceAction(uid: string, attemptId: string): Promise<ActionResult<{ state: string }>> {
+  try {
+    const { id_empresa, id_user } = await requireBillingAccess();
+    await assertOwnedOrganization(uid, id_empresa);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(attemptId)) throw new Error("Intento inválido");
+    const rows = await db.queryParams(
+      `SELECT state, mode, provider_reference, facturapi_id FROM BILLING.treatment_invoice_attempts
+        WHERE attempt_id = @attemptId AND id_empresa = @id_empresa AND org_uid = @uid`, { attemptId, id_empresa, uid }
+    );
+    if (!rows.length) throw new Error("Intento no encontrado");
+    const attempt = rows[0];
+    if (!["ISSUING", "UNCERTAIN", "CANCELLATION_PENDING"].includes(attempt.state)) return { ok: true, data: { state: attempt.state } };
+    const client = await getOrgClientForStoredMode(uid, id_empresa, attempt.mode === "live");
+    let invoice: Invoice | undefined;
+    if (attempt.facturapi_id) invoice = await client.invoices.retrieve(attempt.facturapi_id);
+    else {
+      for (let page = 1; page <= 100; page++) {
+        const result = await client.invoices.list({ page, limit: 100 });
+        const matches = result.data.filter((item) => item.external_id === attempt.provider_reference);
+        if (matches.length > 1 || (matches.length && invoice)) throw new Error("Hay varios CFDI para la referencia del intento.");
+        if (matches.length) invoice = matches[0];
+        if (page >= result.total_pages) break;
+        if (page === 100) return { ok: true, data: { state: attempt.state } };
+      }
+    }
+    if (!invoice || invoice.external_id !== attempt.provider_reference || invoice.livemode !== (attempt.mode === "live")) return { ok: true, data: { state: attempt.state } };
+    let state: string = attempt.state;
+    await db.transaction(async (tx) => {
+      if (attempt.state === "CANCELLATION_PENDING") {
+        if (invoice!.status === InvoiceStatus.CANCELED) {
+          await clearReservedTreatmentInvoice(tx, attemptId, invoice!.uuid);
+          await transitionTreatmentAttempt(tx, attemptId, "CANCELLATION_PENDING", "CANCELLED");
+          state = "CANCELLED";
+        }
+      } else if (invoice!.status === InvoiceStatus.FAILED && !invoice!.uuid) {
+        await transitionTreatmentAttempt(tx, attemptId, attempt.state, "FAILED", { facturapiId: invoice!.id });
+        state = "FAILED";
+      } else if ((invoice!.status === InvoiceStatus.VALID || invoice!.status === InvoiceStatus.CANCELED) && invoice!.uuid) {
+        await markReservedTreatmentPaymentsInvoiced(tx, attemptId, invoice!.uuid);
+        await transitionTreatmentAttempt(tx, attemptId, attempt.state, "ISSUED", { facturapiId: invoice!.id, uuid: invoice!.uuid });
+        state = "ISSUED";
+        if (invoice!.status === InvoiceStatus.CANCELED) {
+          await clearReservedTreatmentInvoice(tx, attemptId, invoice!.uuid);
+          await transitionTreatmentAttempt(tx, attemptId, "ISSUED", "CANCELLED");
+          state = "CANCELLED";
+        }
+      }
+      if (state !== attempt.state) await writeAuditEntry(tx, { id_empresa, id_user, action: "invoice.reconcile", org_uid: uid, target_id: attemptId, mode: attempt.mode, detail: JSON.stringify({ state }) });
+    });
+    revalidatePath(`/dashboard/facturacion/${uid}/pending`);
+    return { ok: true, data: { state } };
+  } catch (err) { return { ok: false, message: toUserMessage(err) }; }
 }
 
 // ---------------------------------------------------------------------------
@@ -84,8 +174,8 @@ export async function getBillableOperationsAction(
  * guardado ese producto, no se pueden sobreescribir a su lado. Para facturar el
  * total real de la operación (que no es el precio de catálogo del producto por
  * defecto) hay que mandar el renglón como un producto **inline**: mismo
- * `product_key`/`unit_key`/`tax_included`/`taxes` que el producto configurado
- * en Personalizar, pero con `price` y `description` propios de esta factura.
+ * `product_key`/`unit_key`/`taxes` que el producto configurado en Personalizar,
+ * pero con el cobro como precio con impuestos incluidos y descripción propia.
  */
 function toFacturapiBillablePayload(input: {
   customerId: string;
@@ -105,7 +195,8 @@ function toFacturapiBillablePayload(input: {
           product_key: input.defaultProduct.product_key,
           unit_key: input.defaultProduct.unit_key,
           price: input.price,
-          tax_included: input.defaultProduct.tax_included,
+          // El importe del cobro ya es el total pagado por el paciente.
+          tax_included: true,
           taxes: input.defaultProduct.taxes,
         },
       },
@@ -150,30 +241,56 @@ export async function createBillableInvoiceAction(
       };
     }
 
-    const resolved = await resolveBillableOperation(data.source, data.source_id, id_empresa, idSucursal);
-    if (!resolved) {
-      return { ok: false, message: "Este cobro ya no está pendiente de facturar" };
-    }
-
-    const client = await getOrgClient(uid, id_empresa);
+    await getOrgClient(uid, id_empresa);
+    const client = await getOrgClientForStoredMode(uid, id_empresa, Boolean(organization.is_live));
     const defaultProduct = await client.products.retrieve(organization.default_product_id);
-    const invoice = await client.invoices.create(
-      toFacturapiBillablePayload({
+    const providerReference = randomUUID();
+    const reservation = data.source === "consulta" ? null : await reserveTreatmentInvoice({
+      treatmentId: data.source_id, paymentType: TREATMENT_PAYMENT_TYPE_BY_SOURCE[data.source],
+      companyId: id_empresa, branchId: idSucursal, orgUid: uid,
+      mode: organization.is_live ? "live" : "test", providerReference,
+    });
+    const resolved = reservation ?? await resolveBillableOperation(data.source, data.source_id, id_empresa, idSucursal);
+    if (!resolved) return { ok: false, message: "Este cobro ya no está pendiente de facturar" };
+
+    const payload = toFacturapiBillablePayload({
         customerId: data.customer_id,
         description: data.description,
         use: data.use,
         defaultProduct,
         price: resolved.total,
         paymentForm: resolved.payment_form,
-      })
-    );
+      });
+    if (reservation) {
+      payload.external_id = providerReference;
+      payload.idempotency_key = providerReference;
+      await db.transaction((tx) => transitionTreatmentAttempt(tx, reservation.attemptId, "PREPARED", "ISSUING"));
+    }
+    let invoice: Invoice;
+    try {
+      invoice = await client.invoices.create(payload);
+    } catch (error) {
+      if (reservation) {
+        // Solo la validación de timbrado rechazada de forma explícita libera la reserva.
+        const state = isDefinitiveStampingFailure(error) ? "FAILED" : "UNCERTAIN";
+        try { await db.transaction((tx) => transitionTreatmentAttempt(tx, reservation.attemptId, "ISSUING", state)); }
+        catch (stateError) { console.error("[billing] No se pudo registrar la incertidumbre", stateError); }
+      }
+      throw error;
+    }
 
-    // El orden importa: se timbra primero y se estampa después, igual que el
-    // spec 30 escribe la bitácora tras la confirmación de Facturapi. Si el
-    // `UPDATE` falla, la factura existe y el cobro sigue apareciendo como
-    // pendiente — falso pendiente, no falso facturado (ver Riesgos, spec 34).
+    if (reservation && (invoice.status !== InvoiceStatus.VALID || !invoice.uuid)) {
+      await db.transaction((tx) => transitionTreatmentAttempt(tx, reservation.attemptId, "ISSUING", "UNCERTAIN", { facturapiId: invoice.id }));
+      return { ok: false, message: "El resultado del timbrado está pendiente. Consulta el intento antes de volver a facturar." };
+    }
+
     await db.transaction(async (tx) => {
-      await markOperationInvoiced(tx, data.source, data.source_id, invoice.uuid);
+      if (reservation) {
+        await markReservedTreatmentPaymentsInvoiced(tx, reservation.attemptId, invoice.uuid);
+        await transitionTreatmentAttempt(tx, reservation.attemptId, "ISSUING", "ISSUED", { facturapiId: invoice.id, uuid: invoice.uuid });
+      } else {
+        await markOperationInvoiced(tx, data.source, data.source_id, invoice.uuid);
+      }
       await writeAuditEntry(tx, {
         id_empresa,
         id_user,

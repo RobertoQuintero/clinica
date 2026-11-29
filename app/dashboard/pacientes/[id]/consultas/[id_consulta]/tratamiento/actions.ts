@@ -107,7 +107,17 @@ export async function saveTratamiento(
          BEGIN TRANSACTION
            DECLARE @id_tratamiento INT =
              (SELECT ISNULL(MAX([id_tratamiento]), 0) + 1
-                FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis])
+                FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis] WITH (UPDLOCK, HOLDLOCK))
+
+           DECLARE @lock_result int, @lock_resource nvarchar(255) =
+             CONCAT('treatment-invoice:', @id_tratamiento, ':1');
+           EXEC @lock_result = sys.sp_getapplock @Resource = @lock_resource,
+             @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+           IF @lock_result < 0 THROW 50000, 'No se pudo bloquear el grupo de pagos.', 1;
+           IF EXISTS (SELECT 1 FROM BILLING.treatment_invoice_attempts
+                       WHERE id_tratamiento = @id_tratamiento AND id_tratamiento_pago_tipo = 1
+                         AND reservation_active = 1)
+             THROW 50000, 'El cobro está bloqueado por facturación.', 1;
 
            INSERT INTO [CentroPodologico].[dbo].[Tratamiento_onicomicosis]
              ([id_tratamiento],[id_consulta],[peso],[talla],[altura],
@@ -122,7 +132,7 @@ export async function saveTratamiento(
 
            DECLARE @id_pago INT =
              (SELECT ISNULL(MAX([id_tratamiento_pago]), 0) + 1
-                FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos])
+                FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos] WITH (UPDLOCK, HOLDLOCK))
 
            INSERT INTO [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]
              ([id_tratamiento_pago],[id_tratamiento],[total],[idMetodoPago],

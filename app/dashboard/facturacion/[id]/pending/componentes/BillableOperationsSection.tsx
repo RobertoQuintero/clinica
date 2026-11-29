@@ -8,7 +8,7 @@ import { IBillableOperation } from "@/interfaces/organization";
 import { IUser } from "@/interfaces/user";
 import { getPodologosBySucursal } from "@/app/dashboard/pacientes/[id]/expediente/actions";
 import { addZeroToday } from "@/utils/date_helpper";
-import { getBillableOperationsAction } from "../actions";
+import { getBillableOperationsAction, listPendingTreatmentAttemptsAction, reconcileTreatmentInvoiceAction, type PendingTreatmentAttempt } from "../actions";
 import BillableOperationRow from "./BillableOperationRow";
 
 interface Props {
@@ -54,6 +54,34 @@ export default function BillableOperationsSection({
   const [filters, setFilters] = useState<FiltersState>(getDefaultFilters);
   const [isLoading, startLoading] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState<PendingTreatmentAttempt[]>([]);
+  const [attemptError, setAttemptError] = useState<string | null>(null);
+  const [attemptMessage, setAttemptMessage] = useState<string | null>(null);
+  const [checkingAttempt, setCheckingAttempt] = useState<string | null>(null);
+
+  const fetchAttempts = async () => {
+    const result = await listPendingTreatmentAttemptsAction(orgId, idSucursal);
+    if (result.ok) { setAttempts(result.data); setAttemptError(null); }
+    else setAttemptError(result.message);
+  };
+
+  const checkAttempt = async (attempt: PendingTreatmentAttempt) => {
+    setCheckingAttempt(attempt.attempt_id);
+    setAttemptError(null);
+    setAttemptMessage(null);
+    try {
+      const result = await reconcileTreatmentInvoiceAction(orgId, attempt.attempt_id);
+      if (!result.ok) setAttemptError(result.message);
+      else {
+        setAttemptMessage(result.data.state === attempt.state
+          ? "El resultado aún no se ha confirmado; los pagos permanecen bloqueados."
+          : `Resultado actualizado: ${result.data.state}.`);
+        await fetchAttempts();
+        fetchOperations(filters);
+      }
+    } catch { setAttemptError("No se pudo consultar el resultado del intento."); }
+    finally { setCheckingAttempt(null); }
+  };
 
   /** Solo la parte async — sin tocar `filters`, para poder llamarla desde el `useEffect` sin disparar `setState` síncrono en su cuerpo. */
   const fetchOperations = (activeFilters: FiltersState) => {
@@ -82,6 +110,7 @@ export default function BillableOperationsSection({
 
   useEffect(() => {
     fetchOperations(filters);
+    void fetchAttempts();
     // Los podólogos del filtro son por sucursal (`getPodologosBySucursal`, rol
     // "Podologo" = id_role 2 — no confundir con "Especialista" = id_role 5,
     // que es quien atiende un tratamiento de onicomicosis), así que se vuelven
@@ -100,6 +129,22 @@ export default function BillableOperationsSection({
 
   return (
     <div className="flex flex-col gap-5">
+      <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold text-amber-900 dark:text-amber-200">Intentos de facturación pendientes</h2>
+          <button type="button" onClick={() => void fetchAttempts()} className="text-sm font-medium text-blue-700 underline dark:text-blue-400">Actualizar</button>
+        </div>
+        {attemptError && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{attemptError}</p>}
+        {attemptMessage && <p role="status" className="mt-2 text-sm text-amber-900 dark:text-amber-200">{attemptMessage}</p>}
+        {attempts.length === 0 ? <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">No hay intentos pendientes.</p> : (
+          <ul className="mt-3 space-y-3">
+            {attempts.map((attempt) => <li key={attempt.attempt_id} className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900 dark:text-amber-200">
+              <span>Tratamiento {attempt.id_tratamiento}, tipo {attempt.id_tratamiento_pago_tipo} · ${Number(attempt.total).toFixed(2)} · {attempt.mode === "live" ? "Producción" : "Prueba"} · {({ PREPARED: "Preparado", ISSUING: "En proceso", UNCERTAIN: "Resultado incierto", CANCELLATION_PENDING: "Cancelación pendiente" } as Record<string, string>)[attempt.state]} · {attempt.created_at}</span>
+              {attempt.state === "PREPARED" ? <span>Preparación pendiente; pagos bloqueados</span> : <button type="button" disabled={checkingAttempt !== null} onClick={() => void checkAttempt(attempt)} className="rounded-md bg-blue-700 px-3 py-1.5 font-medium text-white disabled:opacity-50">{checkingAttempt === attempt.attempt_id ? "Consultando…" : "Consultar resultado"}</button>}
+            </li>)}
+          </ul>
+        )}
+      </section>
       {error && (
         <p className="rounded-md bg-red-50 dark:bg-red-900/30 px-4 py-2 text-sm text-red-600 dark:text-red-400">
           {error}

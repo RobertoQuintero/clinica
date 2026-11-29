@@ -20,10 +20,38 @@ import { BillableSource, IBillableOperation } from "@/interfaces/organization";
  */
 
 /** `id_tratamiento_pago_tipo` correspondiente a cada origen de tratamiento. */
-const TREATMENT_PAYMENT_TYPE_BY_SOURCE: Record<"tratamiento_revision" | "tratamiento", number> = {
+export const TREATMENT_PAYMENT_TYPE_BY_SOURCE: Record<"tratamiento_revision" | "tratamiento", number> = {
   tratamiento_revision: 1,
   tratamiento: 2,
 };
+
+/** Vincula exclusivamente las filas capturadas en la reserva. */
+export async function markReservedTreatmentPaymentsInvoiced(tx: ITransactionClient, attemptId: string, uuid: string): Promise<void> {
+  const result = await tx.queryParams(
+    `DECLARE @updated TABLE (id int);
+     UPDATE p SET facturado = 1, uuid_cfdi = @uuid
+       OUTPUT inserted.id_tratamiento_pago INTO @updated
+       FROM dbo.Tratamiento_onicomicosis_pagos p
+       JOIN BILLING.treatment_invoice_attempt_payments ap ON ap.id_tratamiento_pago = p.id_tratamiento_pago
+      WHERE ap.attempt_id = @attemptId AND p.status = 1 AND ISNULL(p.facturado, 0) = 0
+        AND NULLIF(LTRIM(RTRIM(p.uuid_cfdi)), '') IS NULL;
+     SELECT (SELECT COUNT(*) FROM @updated) AS updated,
+            (SELECT COUNT(*) FROM BILLING.treatment_invoice_attempt_payments WHERE attempt_id = @attemptId) AS expected`,
+    { attemptId, uuid }
+  );
+  if (!result.length || Number(result[0].expected) === 0 || Number(result[0].updated) !== Number(result[0].expected)) {
+    throw new Error("Los pagos reservados ya no coinciden con el intento de facturación.");
+  }
+}
+
+export async function clearReservedTreatmentInvoice(tx: ITransactionClient, attemptId: string, uuid: string): Promise<void> {
+  await tx.queryParams(
+    `UPDATE p SET facturado = 0, uuid_cfdi = NULL
+       FROM dbo.Tratamiento_onicomicosis_pagos p
+       JOIN BILLING.treatment_invoice_attempt_payments ap ON ap.id_tratamiento_pago = p.id_tratamiento_pago
+      WHERE ap.attempt_id = @attemptId AND p.uuid_cfdi = @uuid`, { attemptId, uuid }
+  );
+}
 
 export interface IBillableOperationFilters {
   id_empresa: number;
@@ -390,9 +418,12 @@ export async function clearInvoiceStamp(tx: ITransactionClient, uuid: string): P
     { uuid }
   );
   await tx.queryParams(
-    `UPDATE [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos]
-        SET [facturado] = 0, [uuid_cfdi] = NULL
-      WHERE [uuid_cfdi] = @uuid`,
+    `UPDATE p SET [facturado] = 0, [uuid_cfdi] = NULL
+       FROM [CentroPodologico].[dbo].[Tratamiento_onicomicosis_pagos] p
+      WHERE p.[uuid_cfdi] = @uuid AND NOT EXISTS (
+        SELECT 1 FROM BILLING.treatment_invoice_attempt_payments ap
+        JOIN BILLING.treatment_invoice_attempts a ON a.attempt_id = ap.attempt_id
+        WHERE ap.id_tratamiento_pago = p.id_tratamiento_pago AND a.reservation_active = 1)`,
     { uuid }
   );
 }
