@@ -10,8 +10,57 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { ActionResult } from "@/app/actions/auth";
+import { ISatProductSuggestion } from "@/interfaces/organization";
+import { requireActiveUser } from "@/lib/auth/session";
+import { getOrgClientForStoredMode } from "@/lib/billing/facturapiClient";
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET_SEED!);
+
+export async function searchProductSatCatalog(
+  query: string
+): Promise<ActionResult<ISatProductSuggestion[]>> {
+  let id_empresa: number;
+  try {
+    const user = await requireActiveUser();
+    if (user.id_role === 2 || user.id_role === 5) {
+      return { ok: false, message: "No tienes permisos para consultar el catálogo SAT" };
+    }
+    id_empresa = user.id_empresa;
+  } catch {
+    return { ok: false, message: "No tienes permisos para consultar el catálogo SAT" };
+  }
+
+  if (typeof query !== "string" || query.trim().length < 2 || query.trim().length > 255) {
+    return { ok: false, message: "La búsqueda requiere entre 2 y 255 caracteres" };
+  }
+
+  try {
+    const organizations = await db.queryParams(
+      `SELECT TOP (1) [uid]
+         FROM [CentroPodologico].[BILLING].[organizations]
+        WHERE [id_empresa] = @id_empresa
+          AND [test_key] IS NOT NULL
+          AND [test_key] <> ''
+        ORDER BY [id]`,
+      { id_empresa }
+    );
+    if (!organizations[0]) {
+      return { ok: false, message: "No hay un emisor con clave Test configurada. Puedes capturar la clave manualmente." };
+    }
+
+    const client = await getOrgClientForStoredMode(organizations[0].uid, id_empresa, false);
+    const result = await client.catalogs.searchProducts({ q: query.trim() });
+    return {
+      ok: true,
+      data: (result?.data ?? []).map((item: Record<string, string>) => ({
+        key: item.key ?? item.c_ClaveProdServ ?? "",
+        description: item.description ?? item.name ?? item.descripcion ?? "",
+      })),
+    };
+  } catch {
+    return { ok: false, message: "No fue posible consultar el catálogo SAT. Puedes capturar la clave manualmente." };
+  }
+}
 
 async function getActiveUser(): Promise<IAuthUser> {
   const cookieStore = await cookies();
@@ -33,6 +82,9 @@ export async function getProducts(): Promise<IProduct[]> {
             [size],
             [price],
             [sale_price],
+            [product_key],
+            [unit_key],
+            [tax_included],
             [product_code],
             [id_supplier],
             [pieces],
@@ -80,6 +132,9 @@ export async function getProductDetail(
               p.[size],
               p.[price],
               p.[sale_price],
+              p.[product_key],
+              p.[unit_key],
+              p.[tax_included],
               p.[product_code],
               p.[id_supplier],
               p.[pieces],
@@ -181,6 +236,9 @@ export async function saveProduct(
       size,
       price,
       sale_price,
+      product_key,
+      unit_key,
+      tax_included,
       product_code,
       id_supplier,
       pieces,
@@ -198,6 +256,14 @@ export async function saveProduct(
 
     if (!name || !name.trim()) {
       return { ok: false, message: "El nombre es obligatorio" };
+    }
+
+    if (
+      (product_key !== null && (typeof product_key !== "string" || product_key.trim().length > 20)) ||
+      (unit_key !== null && (typeof unit_key !== "string" || unit_key.trim().length > 20)) ||
+      (tax_included !== null && typeof tax_included !== "boolean")
+    ) {
+      return { ok: false, message: "Los datos fiscales no son válidos" };
     }
 
     // El rango de stock debe ser consistente: un máximo menor al mínimo
@@ -277,6 +343,9 @@ export async function saveProduct(
       size,
       price,
       sale_price,
+      product_key: product_key?.trim() || null,
+      unit_key: unit_key?.trim() || null,
+      tax_included,
       product_code,
       id_supplier,
       pieces,
@@ -296,13 +365,17 @@ export async function saveProduct(
       await db.queryParams(
         `INSERT INTO [CentroPodologico].[inventory].[Products]
            ([id_product],[name],[id_category],[brand],[presentation],[id_unit_measurement],
-            [size],[price],[sale_price],[product_code],[id_supplier],[pieces],[min_stock],
+            [size],[price],[sale_price],[product_key],[unit_key],[tax_included],[product_code],[id_supplier],[pieces],[min_stock],
             [max_stock],[auto_consume],[consumption_per_consultation],[id_empresa],[description],
             [created_at],[activo],[status],[split],[url_product],[bono_venta],[url_compra])
          VALUES (
            (SELECT ISNULL(MAX([id_product]), 0) + 1 FROM [CentroPodologico].[inventory].[Products]),
            @name,@id_category,@brand,@presentation,@id_unit_measurement,
-           @size,@price,@sale_price,@product_code,@id_supplier,@pieces,@min_stock,
+           @size,@price,@sale_price,
+           CASE WHEN @id_category = 4 THEN @product_key ELSE NULL END,
+           CASE WHEN @id_category = 4 THEN @unit_key ELSE NULL END,
+           CASE WHEN @id_category = 4 THEN @tax_included ELSE NULL END,
+           @product_code,@id_supplier,@pieces,@min_stock,
            @max_stock,@auto_consume,@consumption_per_consultation,@id_empresa,@description,
            @created_at,@activo,1,@split,@url_product,@bono_venta,@url_compra
          )`,
@@ -319,6 +392,9 @@ export async function saveProduct(
            [size]                 = @size,
            [price]                = @price,
            [sale_price]           = @sale_price,
+           [product_key]          = CASE WHEN @id_category = 4 THEN @product_key ELSE [product_key] END,
+           [unit_key]             = CASE WHEN @id_category = 4 THEN @unit_key ELSE [unit_key] END,
+           [tax_included]         = CASE WHEN @id_category = 4 THEN @tax_included ELSE [tax_included] END,
            [product_code]        = @product_code,
            [id_supplier]         = @id_supplier,
            [pieces]               = @pieces,

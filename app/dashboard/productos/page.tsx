@@ -22,6 +22,9 @@ const EMPTY: ProductFormData = {
   size: "",
   price: 0,
   sale_price: null,
+  product_key: null,
+  unit_key: null,
+  tax_included: false,
   product_code: "",
   id_supplier: null,
   pieces: null,
@@ -88,6 +91,9 @@ export default function ProductosPage() {
       size: product.size ?? "",
       price: product.price,
       sale_price: product.sale_price,
+      product_key: product.product_key,
+      unit_key: product.unit_key,
+      tax_included: product.tax_included,
       product_code: product.product_code ?? "",
       id_supplier: product.id_supplier,
       pieces: product.pieces,
@@ -116,6 +122,8 @@ export default function ProductosPage() {
       [name]:
         type === "checkbox"
           ? (e.target as HTMLInputElement).checked
+          : name === "tax_included"
+          ? value === "" ? null : value === "true"
           : name === "price"
           ? parseFloat(value) || 0
           : name === "sale_price" || name === "consumption_per_consultation" || name === "bono_venta"
@@ -258,6 +266,7 @@ export default function ProductosPage() {
           unitsMeasurement={unitsMeasurement}
           suppliers={suppliers}
           onChange={handleChange}
+          onSatKeySelected={(key) => setForm((prev) => ({ ...prev, product_key: key }))}
           onImageUploaded={(url) => setForm((prev) => ({ ...prev, url_product: url }))}
           onSubmit={handleSubmit}
           onClose={() => setShowModal(false)}

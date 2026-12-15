@@ -8,6 +8,9 @@ export interface IProduct {
   size:                 string;
   price:                number;
   sale_price:           number | null;
+  product_key:          string | null;
+  unit_key:             string | null;
+  tax_included:         boolean | null;
   product_code:         string;
   id_supplier:          number | null;
   pieces:               number | null;
