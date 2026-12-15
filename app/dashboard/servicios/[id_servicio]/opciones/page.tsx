@@ -14,10 +14,10 @@ import {
 import OpcionFila from "./componentes/OpcionFila";
 import OpcionModal from "./componentes/OpcionModal";
 
-type FormData = Omit<IServicioOpcion, "id_sucursal" | "status">;
+type FormData = Omit<IServicioOpcion, "id_sucursal" | "status" | "precio"> & { precio: string };
 
 function makeEmpty(id_servicio: number): FormData {
-  return { id_servicio_opcion: 0, id_servicio, nombre: "", descripcion: "", precio: 0 };
+  return { id_servicio_opcion: 0, id_servicio, nombre: "", descripcion: "", precio: "0", product_key: null, unit_key: null, tax_included: false };
 }
 
 interface Props {
@@ -69,17 +69,20 @@ export default function OpcionesServicioPage({ params }: Props) {
       id_servicio:        o.id_servicio,
       nombre:             o.nombre,
       descripcion:        o.descripcion,
-      precio:             o.precio,
+      precio:             String(o.precio),
+      product_key:        o.product_key ?? null,
+      unit_key:           o.unit_key ?? null,
+      tax_included:       o.tax_included ?? null,
     });
     setError(null);
     setShowModal(true);
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value, type } = e.target;
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
     setForm((prev) => ({
       ...prev,
-      [name]: type === "number" ? Number(value) : value,
+      [name]: name === "tax_included" ? (value === "" ? null : value === "true") : value,
     }));
   };
 
@@ -88,7 +91,7 @@ export default function OpcionesServicioPage({ params }: Props) {
     setSaving(true);
     setError(null);
     try {
-      const res = await saveOpcionServicio(form);
+      const res = await saveOpcionServicio({ ...form, precio: Number(form.precio) });
       if (!res.ok) throw new Error(res.message ?? "Error al guardar");
       setShowModal(false);
       await reloadOpciones();
@@ -214,6 +217,7 @@ export default function OpcionesServicioPage({ params }: Props) {
           saving={saving}
           error={error}
           onChange={handleChange}
+          onSatKeySelected={(key) => setForm((prev) => ({ ...prev, product_key: key }))}
           onSubmit={handleSubmit}
           onClose={() => setShowModal(false)}
         />
