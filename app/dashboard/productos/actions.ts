@@ -12,7 +12,7 @@ import { jwtVerify } from "jose";
 import { ActionResult } from "@/app/actions/auth";
 import { ISatProductSuggestion } from "@/interfaces/organization";
 import { requireActiveUser } from "@/lib/auth/session";
-import { getOrgClientForStoredMode } from "@/lib/billing/facturapiClient";
+import { searchSatProductCatalog } from "@/lib/billing/satProductCatalog";
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET_SEED!);
 
@@ -30,36 +30,7 @@ export async function searchProductSatCatalog(
     return { ok: false, message: "No tienes permisos para consultar el catálogo SAT" };
   }
 
-  if (typeof query !== "string" || query.trim().length < 2 || query.trim().length > 255) {
-    return { ok: false, message: "La búsqueda requiere entre 2 y 255 caracteres" };
-  }
-
-  try {
-    const organizations = await db.queryParams(
-      `SELECT TOP (1) [uid]
-         FROM [CentroPodologico].[BILLING].[organizations]
-        WHERE [id_empresa] = @id_empresa
-          AND [test_key] IS NOT NULL
-          AND [test_key] <> ''
-        ORDER BY [id]`,
-      { id_empresa }
-    );
-    if (!organizations[0]) {
-      return { ok: false, message: "No hay un emisor con clave Test configurada. Puedes capturar la clave manualmente." };
-    }
-
-    const client = await getOrgClientForStoredMode(organizations[0].uid, id_empresa, false);
-    const result = await client.catalogs.searchProducts({ q: query.trim() });
-    return {
-      ok: true,
-      data: (result?.data ?? []).map((item: Record<string, string>) => ({
-        key: item.key ?? item.c_ClaveProdServ ?? "",
-        description: item.description ?? item.name ?? item.descripcion ?? "",
-      })),
-    };
-  } catch {
-    return { ok: false, message: "No fue posible consultar el catálogo SAT. Puedes capturar la clave manualmente." };
-  }
+  return searchSatProductCatalog(query, id_empresa);
 }
 
 async function getActiveUser(): Promise<IAuthUser> {

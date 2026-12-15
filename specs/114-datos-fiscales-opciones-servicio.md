@@ -1,6 +1,6 @@
 # SPEC 114 — Datos fiscales de opciones de servicio
 
-> **Estado** Borrador  
+> **Estado** Aprobado  
 > **Depende de** SPEC 113 para reutilizar el buscador y el selector de claves SAT.  
 > **Fecha** 2026-12-15  
 > **Objetivo** Capturar la clave SAT, la unidad SAT y si el precio de venta incluye IVA en cada opción de servicio, con una vista del importe sin IVA cuando corresponda.
