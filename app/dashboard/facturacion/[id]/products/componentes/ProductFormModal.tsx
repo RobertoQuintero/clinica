@@ -8,6 +8,7 @@ import { ISatProductSuggestion } from "@/interfaces/organization";
 import { useAsyncData } from "@/hooks/useAsyncData";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { createProductAction, updateProductAction } from "../actions";
+import { SAT_UNIT_KEYS } from "@/utils/sat-unit-keys";
 
 interface Props {
   orgId: string;
@@ -25,15 +26,6 @@ interface ProductFormState {
   price: string;
   tax_included: boolean;
 }
-
-const UNIT_KEYS = [
-  { value: "H87", label: "H87 — Pieza" },
-  { value: "E48", label: "E48 — Unidad de servicio" },
-  { value: "KGM", label: "KGM — Kilogramo" },
-  { value: "MTR", label: "MTR — Metro" },
-  { value: "LTR", label: "LTR — Litro" },
-  { value: "ACT", label: "ACT — Actividad" },
-];
 
 const SAT_SEARCH_MIN_LENGTH = 2;
 const SAT_SEARCH_DEBOUNCE_MS = 400;
@@ -220,7 +212,7 @@ export default function ProductFormModal({ orgId, product, onClose, onSaved }: P
               required
               className={inputClass}
             >
-              {UNIT_KEYS.map(({ value, label }) => (
+              {SAT_UNIT_KEYS.map(({ value, label }) => (
                 <option key={value} value={value}>
                   {label}
                 </option>

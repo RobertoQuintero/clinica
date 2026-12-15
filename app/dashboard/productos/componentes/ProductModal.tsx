@@ -6,6 +6,10 @@ import { IUnitMeasurement } from "@/interfaces/unit_measurement";
 import { ISupplier } from "@/interfaces/supplier";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRef, useState } from "react";
+import { SAT_UNIT_KEYS } from "@/utils/sat-unit-keys";
+import { useAsyncData } from "@/hooks/useAsyncData";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { searchProductSatCatalog } from "../actions";
 
 /** Solo Administrador (1) y Dueño/Gerencia (4) pueden ajustar el Stock Mínimo — ver Inventario.md. */
 const MIN_STOCK_ALLOWED_ROLES = [1, 4];
@@ -20,6 +24,7 @@ interface Props {
   unitsMeasurement: IUnitMeasurement[];
   suppliers: ISupplier[];
   onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void;
+  onSatKeySelected: (key: string) => void;
   onImageUploaded: (url: string) => void;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
@@ -28,6 +33,56 @@ interface Props {
 const inputClass =
   "w-full rounded-lg border border-[#c4c6d0] dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-sm text-[#0b1c30] dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#0051d5] focus:border-[#0051d5] transition-colors";
 const labelClass = "block text-xs font-semibold text-[#44474f] dark:text-zinc-400 mb-1";
+
+function SatProductSearch({ onSelect }: { onSelect: (key: string) => void }) {
+  const [query, setQuery] = useState("");
+  const trimmedQuery = query.trim();
+  const debouncedQuery = useDebouncedValue(trimmedQuery, 400);
+  const searchable = trimmedQuery.length >= 2;
+  const ready = searchable && trimmedQuery === debouncedQuery;
+  const search = useAsyncData(ready ? [debouncedQuery] : null, async () => {
+    const result = await searchProductSatCatalog(debouncedQuery);
+    if (!result.ok) throw new Error(result.message);
+    return result.data;
+  });
+  const loading = searchable && (!ready || search.loading);
+
+  return (
+    <div className="md:col-span-2">
+      <label htmlFor="product-sat-search" className={labelClass}>Buscar clave SAT de producto</label>
+      <input
+        id="product-sat-search"
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Clave o descripción (mínimo 2 caracteres)"
+        maxLength={255}
+        className={inputClass}
+      />
+      <div aria-live="polite" className="mt-1 text-xs text-[#747780] dark:text-zinc-400">
+        {loading && "Buscando…"}
+        {ready && !loading && search.error && <span className="text-red-600 dark:text-red-400">{search.error}</span>}
+        {ready && !loading && search.data?.length === 0 && "No se encontraron coincidencias."}
+      </div>
+      {ready && !loading && search.data && search.data.length > 0 && (
+        <ul className="mt-1 max-h-40 overflow-y-auto rounded-md border border-[#c4c6d0] dark:border-zinc-600 bg-white dark:bg-zinc-800 text-sm shadow-md">
+          {search.data.map((item, index) => (
+            <li key={`${item.key}-${index}`}>
+              <button
+                type="button"
+                className="w-full px-3 py-2 text-left hover:bg-[#eff4ff] dark:hover:bg-zinc-700"
+                onClick={() => { onSelect(item.key); setQuery(""); }}
+              >
+                <span className="font-mono font-medium text-[#0b1c30] dark:text-zinc-100">{item.key}</span>
+                <span className="ml-2 text-[#44474f] dark:text-zinc-400">{item.description}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** Mismo patrón que TabFotos.tsx, pero con maxWidth = 500 (ver spec 37). */
 const resizeImage = (file: File, maxWidth = 500, quality = 0.82): Promise<Blob> =>
@@ -64,6 +119,7 @@ export default function ProductModal({
   unitsMeasurement,
   suppliers,
   onChange,
+  onSatKeySelected,
   onImageUploaded,
   onSubmit,
   onClose,
@@ -249,6 +305,57 @@ export default function ProductModal({
                   className={inputClass}
                 />
               </div>
+            )}
+
+            {isVenta && (
+              <div>
+                <label htmlFor="product-tax-included" className={labelClass}>El precio de venta incluye IVA</label>
+                <select
+                  id="product-tax-included"
+                  name="tax_included"
+                  value={form.tax_included === null ? "" : String(form.tax_included)}
+                  onChange={onChange}
+                  className={inputClass}
+                >
+                  <option value="">Sin capturar</option>
+                  <option value="false">No</option>
+                  <option value="true">Sí</option>
+                </select>
+              </div>
+            )}
+
+            {isVenta && (
+              <>
+                <SatProductSearch onSelect={onSatKeySelected} />
+                <div>
+                  <label htmlFor="product-sat-key" className={labelClass}>Clave SAT de producto</label>
+                  <input
+                    id="product-sat-key"
+                    name="product_key"
+                    value={form.product_key ?? ""}
+                    onChange={onChange}
+                    maxLength={20}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="product-sat-unit" className={labelClass}>Clave SAT de unidad</label>
+                  <input
+                    id="product-sat-unit"
+                    name="unit_key"
+                    list="product-sat-unit-options"
+                    value={form.unit_key ?? ""}
+                    onChange={onChange}
+                    maxLength={20}
+                    className={inputClass}
+                  />
+                  <datalist id="product-sat-unit-options">
+                    {SAT_UNIT_KEYS.map((unit) => (
+                      <option key={unit.value} value={unit.value}>{unit.label}</option>
+                    ))}
+                  </datalist>
+                </div>
+              </>
             )}
 
             {isVenta && (
