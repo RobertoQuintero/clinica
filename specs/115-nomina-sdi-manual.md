@@ -1,6 +1,6 @@
 # SPEC 115 — Captura manual del salario diario integrado
 
-> **Estado** Aprobado  
+> **Estado** Implementado  
 > **Depende de** SPEC 91 (SBC en el expediente del empleado) y SPEC 100 (SDI en nómina y CFDI)  
 > **Fecha** 2026-12-16  
 > **Objetivo** Permitir capturar un salario diario integrado (SDI) opcional con la misma vigencia del SBC y darle prioridad sobre el cálculo automático en el detalle fiscal y el CFDI de nómina.
