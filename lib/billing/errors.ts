@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 
 /**
  * Traduce un error de Facturapi (o de cualquier operación del módulo) a un mensaje
@@ -77,6 +78,9 @@ function extractRawMessage(err: unknown): string | null {
  * llamada a Facturapi o al repositorio dentro de este módulo.
  */
 export function toUserMessage(err: unknown): string {
+  // Los errores internos de Next (uso dinámico al prerenderizar, redirect, notFound) no son fallas:
+  // se vuelven a lanzar para que Next los maneje en vez de registrarlos y convertirlos en mensaje.
+  unstable_rethrow(err);
   console.error("[billing]", err);
 
   if (err instanceof StoredModeKeyUnavailableError) return err.message;

@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import db from "@/database/connection";
@@ -286,7 +287,10 @@ export async function getMeAction(): Promise<IAuthUser | null> {
 
     const { payload } = await jwtVerify(token, JWT_SECRET);
     return payload as unknown as IAuthUser;
-  } catch {
+  } catch (error) {
+    // Deja pasar los errores internos de Next (p. ej. el de `cookies()` al prerenderizar)
+    // para que la ruta se marque como dinámica en vez de tratarse como "sin sesión".
+    unstable_rethrow(error);
     return null;
   }
 }
