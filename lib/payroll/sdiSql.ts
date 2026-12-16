@@ -7,15 +7,23 @@ export const INSERT_PERIOD_SDI_SQL = `
          ([id_period_employee], [estado], [motivo], [salario_diario_fiscal], [fecha_ingreso],
           [fecha_referencia], [antiguedad_anios], [dias_vacaciones], [dias_aguinaldo],
           [porcentaje_prima_vacacional], [factor_integracion], [salario_diario_integrado], [origen])
-       SELECT pe.[id_period_employee], CASE WHEN sdi_error.[motivo] IS NULL THEN 'C' ELSE 'E' END,
-              sdi_error.[motivo], pe.[salario_diario], e.[fecha_ingreso], @fecha_fin,
-              sdi_years.[anios], sdi_vacation.[dias],
-              CASE WHEN sdi_error.[motivo] IS NULL THEN 15 END,
-              CASE WHEN sdi_error.[motivo] IS NULL THEN 25 END,
-              CASE WHEN sdi_error.[motivo] IS NULL THEN sdi_amount.[factor] END,
-              CASE WHEN sdi_error.[motivo] IS NULL THEN sdi_amount.[sdi] END, 'procesamiento'
+       SELECT pe.[id_period_employee], CASE WHEN sbc.[sdi_manual] IS NOT NULL OR sdi_error.[motivo] IS NULL THEN 'C' ELSE 'E' END,
+              CASE WHEN sbc.[sdi_manual] IS NULL THEN sdi_error.[motivo] END,
+              pe.[salario_diario], e.[fecha_ingreso], @fecha_fin,
+              CASE WHEN sbc.[sdi_manual] IS NULL THEN sdi_years.[anios] END,
+              CASE WHEN sbc.[sdi_manual] IS NULL THEN sdi_vacation.[dias] END,
+              CASE WHEN sbc.[sdi_manual] IS NULL AND sdi_error.[motivo] IS NULL THEN 15 END,
+              CASE WHEN sbc.[sdi_manual] IS NULL AND sdi_error.[motivo] IS NULL THEN 25 END,
+              CASE WHEN sbc.[sdi_manual] IS NULL AND sdi_error.[motivo] IS NULL THEN sdi_amount.[factor] END,
+              CASE WHEN sbc.[sdi_manual] IS NOT NULL THEN sbc.[sdi_manual]
+                   WHEN sdi_error.[motivo] IS NULL THEN sdi_amount.[sdi] END,
+              CASE WHEN sbc.[sdi_manual] IS NOT NULL THEN 'manual' ELSE 'procesamiento' END
          FROM [CentroPodologico].[payroll].[period_employees] pe
          JOIN [CentroPodologico].[RH].[empleados] e ON e.[id_empleado] = pe.[id_empleado]
+        OUTER APPLY (SELECT TOP (1) s.[sdi_manual]
+          FROM [CentroPodologico].[RH].[employee_sbc] s
+          WHERE s.[id_empleado] = pe.[id_empleado] AND s.[vigente_desde] <= @fecha_fin
+          ORDER BY s.[vigente_desde] DESC) sbc
         CROSS APPLY (SELECT CASE WHEN e.[fecha_ingreso] IS NOT NULL AND @fecha_fin IS NOT NULL
                                    AND e.[fecha_ingreso] <= @fecha_fin
           THEN DATEDIFF(YEAR, e.[fecha_ingreso], @fecha_fin)
@@ -44,6 +52,6 @@ export const INSERT_HISTORICAL_SDI_SQL = `
          JOIN [CentroPodologico].[payroll].[periods] p ON p.[id_period] = pe.[id_period]
         WHERE pe.[id_period_employee] = @id_period_employee;
        ${INSERT_PERIOD_SDI_SQL
-         .replace("END, 'procesamiento'", "END, 'timbrado'")
+         .replace("ELSE 'procesamiento' END", "ELSE 'timbrado' END")
          .replace("pe.[id_period] = @id_period AND pe.[tipo_nomina] = 'F'",
            "pe.[id_period] = @id_period AND pe.[tipo_nomina] = 'F' AND pe.[id_period_employee] = @id_period_employee")}`;

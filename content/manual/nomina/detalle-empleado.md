@@ -3,7 +3,7 @@ title: "Detalle por empleado"
 description: "Ver el desglose completo de percepciones, deducciones y neto de un empleado en el periodo."
 section: "pantallas"
 order: 3
-updated: "2026-11-24"
+updated: "2026-12-16"
 ---
 
 ## Para qué sirve
@@ -37,9 +37,9 @@ En un periodo ordinario, la percepción **Días pendientes de pago** y su lista 
 
 ## Salario diario integrado
 
-En la vista fiscal, la tarjeta **Salario diario integrado** muestra el salario fiscal, fecha de ingreso, antigüedad al cierre, días de vacaciones y aguinaldo, prima vacacional, factor y origen. Se calcula con prestaciones fijas: 15 días de aguinaldo, vacaciones según antigüedad y prima vacacional de 25 %. No incluye prestaciones superiores ni pagos variables; consulta al contador sobre su aplicación.
+En la vista fiscal, la tarjeta **Salario diario integrado** muestra el importe guardado para el periodo. Si se capturó un SDI en [IMSS del expediente](./preparar-empleado#imss), se usa el del registro de SBC vigente al cierre y aparece **Capturado manualmente**. Si ese registro no tiene SDI, se calcula automáticamente y se muestra el desglose: salario fiscal, fecha de ingreso, antigüedad, vacaciones, aguinaldo, prima vacacional y factor. El cálculo automático usa 15 días de aguinaldo, vacaciones según antigüedad y prima vacacional de 25 %. No incluye prestaciones superiores ni pagos variables; consulta al contador sobre su aplicación.
 
-Si falta en un periodo histórico, la app lo prepara al timbrar con el salario fiscal guardado y la fecha de ingreso disponible. "Calcular SDI" o "Regenerar SDI" permite prepararlo cuando no hay un recibo en proceso, timbrado o con cancelación en proceso en ninguno de los modos. Si aparece un error, revisa el motivo y los datos del empleado. El SDI enviado al CFDI es distinto del **SBC** registrado en IMSS, que se usa para la cuota obrera y el campo correspondiente del comprobante.
+Si el periodo todavía no tiene SDI, la app aplica la misma regla al prepararlo para timbrar. Una corrección en el expediente no cambia un SDI ya guardado hasta recalcular el periodo o usar **Regenerar SDI**. **Calcular SDI** y **Regenerar SDI** están disponibles cuando no hay un recibo en proceso, timbrado o con cancelación en proceso en ninguno de los modos. Los reintentos usan el importe guardado y los comprobantes emitidos conservan el suyo. Si aparece un error, revisa el motivo y los datos del empleado. El **SBC** sigue usándose para la cuota obrera y el campo correspondiente del CFDI.
 
 ## CFDI de nómina
 

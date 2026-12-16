@@ -213,7 +213,7 @@ export interface IPayrollSdi {
   porcentaje_prima_vacacional: number | null;
   factor_integracion: number | null;
   salario_diario_integrado: number | null;
-  origen: "procesamiento" | "timbrado";
+  origen: "procesamiento" | "timbrado" | "manual";
 }
 
 export interface IPayrollEmployeeDetail {

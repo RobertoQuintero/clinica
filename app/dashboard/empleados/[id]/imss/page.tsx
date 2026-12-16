@@ -84,12 +84,17 @@ export default async function EmployeeImssPage({ params }: Props) {
           SBC vigente hoy
         </p>
         {currentSbc ? (
-          <p className="mt-1 text-3xl font-bold tabular-nums text-[#0b1c30] dark:text-zinc-50">
-            {formatPayrollCurrency(currentSbc.sbc)}
-            <span className="ml-3 text-sm font-medium text-[#44474f] dark:text-zinc-400">
-              desde {formatPeriodDate(currentSbc.vigente_desde)}
-            </span>
-          </p>
+          <div>
+            <p className="mt-1 text-3xl font-bold tabular-nums text-[#0b1c30] dark:text-zinc-50">
+              {formatPayrollCurrency(currentSbc.sbc)}
+              <span className="ml-3 text-sm font-medium text-[#44474f] dark:text-zinc-400">
+                desde {formatPeriodDate(currentSbc.vigente_desde)}
+              </span>
+            </p>
+            <p className="mt-2 text-sm text-[#44474f] dark:text-zinc-400">
+              SDI manual: {currentSbc.sdi_manual === null ? "Sin capturar" : formatPayrollCurrency(currentSbc.sdi_manual)}
+            </p>
+          </div>
         ) : (
           <p className="mt-1 text-sm text-[#44474f] dark:text-zinc-400">Sin SBC vigente.</p>
         )}

@@ -1225,7 +1225,7 @@ export async function getPayrollEmployeeDetail(
       dias_aguinaldo: toNullableNumber(sdiRow.dias_aguinaldo),
       porcentaje_prima_vacacional: toNullableNumber(sdiRow.porcentaje_prima_vacacional),
       factor_integracion: toNullableNumber(sdiRow.factor_integracion),
-      salario_diario_integrado: toNullableNumber(sdiRow.salario_diario_integrado), origen: sdiRow.origen as "procesamiento" | "timbrado",
+      salario_diario_integrado: toNullableNumber(sdiRow.salario_diario_integrado), origen: sdiRow.origen as "procesamiento" | "timbrado" | "manual",
     } : null;
 
     return {

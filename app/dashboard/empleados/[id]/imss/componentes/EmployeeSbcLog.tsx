@@ -47,7 +47,10 @@ export default function EmployeeSbcLog({ entries }: Props) {
                   <td className="px-5 py-3 tabular-nums text-[#0b1c30] dark:text-zinc-100">
                     {formatPeriodDate(entry.vigente_desde)}
                   </td>
-                  <td className="px-5 py-3 tabular-nums text-[#0b1c30] dark:text-zinc-100">{describeLogChange(entry)}</td>
+                  <td className="px-5 py-3 tabular-nums text-[#0b1c30] dark:text-zinc-100">
+                    <div>SBC: {describeLogChange(entry)}</div>
+                    <div>SDI: {entry.sdi_manual_anterior === null ? "Sin capturar" : formatPayrollCurrency(entry.sdi_manual_anterior)} → {entry.sdi_manual_nuevo === null ? "Sin capturar" : formatPayrollCurrency(entry.sdi_manual_nuevo)}</div>
+                  </td>
                   <td className="px-5 py-3 text-[#44474f] dark:text-zinc-400">{entry.updated_by_name}</td>
                 </tr>
               ))}

@@ -21,7 +21,7 @@ export default function PayrollSdiCard({ sdi, canRegenerate, idPeriod, idEmplead
       else router.refresh();
     });
   }
-  const items = sdi?.estado === "C" ? [
+  const items = sdi?.estado === "C" && sdi.origen !== "manual" ? [
     ["Salario diario fiscal", formatPayrollCurrency(sdi.salario_diario_fiscal!)],
     ["Fecha de ingreso", formatPeriodDate(sdi.fecha_ingreso!)],
     ["Cierre del periodo", formatPeriodDate(sdi.fecha_referencia!)],
@@ -45,10 +45,14 @@ export default function PayrollSdiCard({ sdi, canRegenerate, idPeriod, idEmplead
         {!sdi && <p>El SDI se calculará al preparar el timbrado.</p>}
         {sdi?.estado === "E" && <p role="alert">No se pudo calcular el SDI: {sdi.motivo}</p>}
         {sdi?.estado === "C" && <>
-          <p className="text-lg font-semibold text-[#0b1c30] dark:text-zinc-100">{formatPayrollCurrency(sdi.salario_diario_integrado!)}</p>
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+          <p className="text-lg font-semibold text-[#0b1c30] dark:text-zinc-100">
+            {formatPayrollCurrency(sdi.salario_diario_integrado!)}
+            {sdi.origen === "manual" && <span className="ml-3 text-sm font-medium text-[#44474f] dark:text-zinc-300">Capturado manualmente</span>}
+          </p>
+          {sdi.origen === "manual" && sdi.fecha_referencia && <p>Cierre del periodo: {formatPeriodDate(sdi.fecha_referencia)}</p>}
+          {items.length > 0 && <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
             {items.map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="font-medium">{value}</dd></div>)}
-          </dl>
+          </dl>}
         </>}
         {error && <p role="alert" className="text-red-700 dark:text-red-400">{error}</p>}
       </div>

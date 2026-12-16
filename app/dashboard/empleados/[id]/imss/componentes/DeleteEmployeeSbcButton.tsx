@@ -82,7 +82,8 @@ export default function DeleteEmployeeSbcButton({ id_empleado, id_employee_sbc, 
             </h3>
             <p className="mt-2 text-sm text-[#44474f] dark:text-zinc-400">
               Los periodos ya calculados conservan sus importes. Al recalcular, se usará el SBC anterior; si no hay
-              otro, el IMSS quedará &ldquo;No calculado&rdquo;.
+              otro, el IMSS quedará &ldquo;No calculado&rdquo;. También se eliminará el SDI manual asociado.
+              Al recalcular o regenerar el SDI, se usará el del registro vigente o se calculará automáticamente si está vacío.
             </p>
             {errorMessage && (
               <p role="alert" className="mt-3 rounded-md bg-red-50 dark:bg-red-900/30 px-3 py-2 text-sm text-red-600 dark:text-red-400">
