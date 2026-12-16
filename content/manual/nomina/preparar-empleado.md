@@ -3,7 +3,7 @@ title: "Preparar al empleado para nómina"
 description: "Qué datos necesita el expediente de un empleado antes de incluirlo en la nómina."
 section: "primeros-pasos"
 order: 2
-updated: "2026-11-24"
+updated: "2026-12-16"
 ---
 
 La mayoría de los avisos "No calculado" o de los empleados que faltan en una nómina vienen de datos que no se capturaron en el expediente del empleado. Esta página reúne, pestaña por pestaña, qué revisar antes de calcular.
@@ -46,7 +46,9 @@ Igual que las vacaciones, un día económico activo no cuenta como falta ni reta
 
 La tarjeta "SBC vigente hoy" muestra el salario base de cotización actual del empleado, el mismo que se reportó en IDSE. Se da de alta con "Nuevo SBC", se corrige el monto con "Editar SBC" (para moverlo a otra fecha hay que eliminarlo y crear uno nuevo) y se quita con "Eliminar SBC". Junto con el NSS capturado en Datos personales, el SBC es lo que permite calcular la cuota obrera del IMSS del empleado en la nómina fiscal.
 
-El SBC es independiente del [salario diario integrado](./detalle-empleado#salario-diario-integrado) preparado para el CFDI.
+En **Nuevo SBC** o **Editar SBC** también puedes capturar, corregir o borrar un **salario diario integrado (SDI)** opcional. Comparte la fecha de vigencia del SBC y aparece en la tarjeta vigente, el historial y la bitácora. Al eliminar el registro también se elimina su SDI manual.
+
+Para la nómina se usa el SDI manual del registro vigente al cierre del periodo; si ese registro no tiene SDI, se calcula automáticamente. El SDI guardado en un periodo se actualiza al recalcularlo o regenerarlo. El SBC sigue usándose para la cuota obrera y el campo correspondiente del CFDI. Consulta [Salario diario integrado](./detalle-empleado#salario-diario-integrado).
 
 ## Usuarios
 

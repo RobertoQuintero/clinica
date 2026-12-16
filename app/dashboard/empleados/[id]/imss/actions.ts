@@ -42,6 +42,7 @@ export async function getEmployeeSbcHistory(id_empleado: number): Promise<Action
       `SELECT s.id_employee_sbc,
               s.id_empleado,
               CAST(s.sbc AS float)                       AS sbc,
+              CAST(s.sdi_manual AS float)                AS sdi_manual,
               CONVERT(varchar(10), s.vigente_desde, 120) AS vigente_desde,
               ISNULL(u.nombre, '')                       AS updated_by_name,
               CONVERT(varchar(19), s.updated_at, 120)    AS updated_at
@@ -70,6 +71,8 @@ export async function getEmployeeSbcLog(id_empleado: number): Promise<ActionResu
               CONVERT(varchar(10), l.vigente_desde, 120) AS vigente_desde,
               CAST(l.sbc_anterior AS float)              AS sbc_anterior,
               CAST(l.sbc_nuevo AS float)                 AS sbc_nuevo,
+              CAST(l.sdi_manual_anterior AS float)       AS sdi_manual_anterior,
+              CAST(l.sdi_manual_nuevo AS float)          AS sdi_manual_nuevo,
               ISNULL(u.nombre, '')                       AS updated_by_name,
               CONVERT(varchar(19), l.updated_at, 120)    AS updated_at
          FROM [CentroPodologico].[RH].[employee_sbc_log] l
@@ -125,7 +128,7 @@ export async function createEmployeeSbc(input: unknown): Promise<ActionResult<nu
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
-  const { id_empleado, sbc, vigente_desde } = parsed.data;
+  const { id_empleado, sbc, sdi_manual, vigente_desde } = parsed.data;
 
   const access = await assertEmployeeSbcAccess(id_empleado);
   if (!access.ok) return access;
@@ -136,6 +139,7 @@ export async function createEmployeeSbc(input: unknown): Promise<ActionResult<nu
        BEGIN TRAN;
 
        DECLARE @new_sbc      decimal(12,2) = CAST(@sbc AS decimal(12,2));
+       DECLARE @new_sdi      decimal(12,2) = CAST(@sdi_manual AS decimal(12,2));
        DECLARE @effective_on date          = CAST(@vigente_desde AS date);
        DECLARE @updated_at   datetime2(0)  = CAST(@updated_at_text AS datetime2(0));
        DECLARE @hire_date    date;
@@ -152,17 +156,18 @@ export async function createEmployeeSbc(input: unknown): Promise<ActionResult<nu
          THROW 50092, '${DUPLICATE_EFFECTIVE_DATE_MARKER}', 1;
 
        INSERT INTO [CentroPodologico].[RH].[employee_sbc]
-         (id_empleado, sbc, vigente_desde, updated_by, updated_at)
-       VALUES (@id_empleado, @new_sbc, @effective_on, @updated_by, @updated_at);
+         (id_empleado, sbc, sdi_manual, vigente_desde, updated_by, updated_at)
+       VALUES (@id_empleado, @new_sbc, @new_sdi, @effective_on, @updated_by, @updated_at);
 
        INSERT INTO [CentroPodologico].[RH].[employee_sbc_log]
-         (id_empleado, vigente_desde, sbc_anterior, sbc_nuevo, updated_by, updated_at)
-       VALUES (@id_empleado, @effective_on, NULL, @new_sbc, @updated_by, @updated_at);
+         (id_empleado, vigente_desde, sbc_anterior, sbc_nuevo, sdi_manual_anterior, sdi_manual_nuevo, updated_by, updated_at)
+       VALUES (@id_empleado, @effective_on, NULL, @new_sbc, NULL, @new_sdi, @updated_by, @updated_at);
 
        COMMIT;`,
       {
         id_empleado,
         sbc,
+        sdi_manual: sdi_manual === null ? null : String(sdi_manual),
         vigente_desde,
         updated_by: access.data.id_user,
         updated_at_text: buildDate(new Date()),
@@ -186,7 +191,7 @@ export async function updateEmployeeSbc(input: unknown): Promise<ActionResult<nu
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
-  const { id_empleado, id_employee_sbc, sbc } = parsed.data;
+  const { id_empleado, id_employee_sbc, sbc, sdi_manual } = parsed.data;
 
   const access = await assertEmployeeSbcAccess(id_empleado);
   if (!access.ok) return access;
@@ -197,35 +202,37 @@ export async function updateEmployeeSbc(input: unknown): Promise<ActionResult<nu
        BEGIN TRAN;
 
        DECLARE @new_sbc      decimal(12,2) = CAST(@sbc AS decimal(12,2));
+       DECLARE @new_sdi      decimal(12,2) = CAST(@sdi_manual AS decimal(12,2));
        DECLARE @updated_at   datetime2(0)  = CAST(@updated_at_text AS datetime2(0));
-       DECLARE @effective_on date, @previous_sbc decimal(12,2);
+       DECLARE @effective_on date, @previous_sbc decimal(12,2), @previous_sdi decimal(12,2);
 
-       SELECT @effective_on = vigente_desde, @previous_sbc = sbc
+       SELECT @effective_on = vigente_desde, @previous_sbc = sbc, @previous_sdi = sdi_manual
          FROM [CentroPodologico].[RH].[employee_sbc] WITH (UPDLOCK, HOLDLOCK)
         WHERE id_employee_sbc = @id_employee_sbc AND id_empleado = @id_empleado;
 
        IF @effective_on IS NULL
          THROW 50093, '${SBC_NOT_FOUND_MARKER}', 1;
 
-       IF @previous_sbc = @new_sbc
+       IF @previous_sbc = @new_sbc AND (@previous_sdi = @new_sdi OR (@previous_sdi IS NULL AND @new_sdi IS NULL))
        BEGIN
          COMMIT;
          RETURN;
        END
 
        UPDATE [CentroPodologico].[RH].[employee_sbc]
-          SET sbc = @new_sbc, updated_by = @updated_by, updated_at = @updated_at
+          SET sbc = @new_sbc, sdi_manual = @new_sdi, updated_by = @updated_by, updated_at = @updated_at
         WHERE id_employee_sbc = @id_employee_sbc;
 
        INSERT INTO [CentroPodologico].[RH].[employee_sbc_log]
-         (id_empleado, vigente_desde, sbc_anterior, sbc_nuevo, updated_by, updated_at)
-       VALUES (@id_empleado, @effective_on, @previous_sbc, @new_sbc, @updated_by, @updated_at);
+         (id_empleado, vigente_desde, sbc_anterior, sbc_nuevo, sdi_manual_anterior, sdi_manual_nuevo, updated_by, updated_at)
+       VALUES (@id_empleado, @effective_on, @previous_sbc, @new_sbc, @previous_sdi, @new_sdi, @updated_by, @updated_at);
 
        COMMIT;`,
       {
         id_empleado,
         id_employee_sbc,
         sbc,
+        sdi_manual: sdi_manual === null ? null : String(sdi_manual),
         updated_by: access.data.id_user,
         updated_at_text: buildDate(new Date()),
       },
@@ -256,9 +263,9 @@ export async function deleteEmployeeSbc(input: unknown): Promise<ActionResult<nu
        BEGIN TRAN;
 
        DECLARE @updated_at   datetime2(0) = CAST(@updated_at_text AS datetime2(0));
-       DECLARE @effective_on date, @previous_sbc decimal(12,2);
+       DECLARE @effective_on date, @previous_sbc decimal(12,2), @previous_sdi decimal(12,2);
 
-       SELECT @effective_on = vigente_desde, @previous_sbc = sbc
+       SELECT @effective_on = vigente_desde, @previous_sbc = sbc, @previous_sdi = sdi_manual
          FROM [CentroPodologico].[RH].[employee_sbc] WITH (UPDLOCK, HOLDLOCK)
         WHERE id_employee_sbc = @id_employee_sbc AND id_empleado = @id_empleado;
 
@@ -269,8 +276,8 @@ export async function deleteEmployeeSbc(input: unknown): Promise<ActionResult<nu
         WHERE id_employee_sbc = @id_employee_sbc;
 
        INSERT INTO [CentroPodologico].[RH].[employee_sbc_log]
-         (id_empleado, vigente_desde, sbc_anterior, sbc_nuevo, updated_by, updated_at)
-       VALUES (@id_empleado, @effective_on, @previous_sbc, NULL, @updated_by, @updated_at);
+         (id_empleado, vigente_desde, sbc_anterior, sbc_nuevo, sdi_manual_anterior, sdi_manual_nuevo, updated_by, updated_at)
+       VALUES (@id_empleado, @effective_on, @previous_sbc, NULL, @previous_sdi, NULL, @updated_by, @updated_at);
 
        COMMIT;`,
       {

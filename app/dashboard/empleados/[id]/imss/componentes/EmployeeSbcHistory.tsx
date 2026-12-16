@@ -31,6 +31,7 @@ export default function EmployeeSbcHistory({ history, currentIdEmployeeSbc, rend
               <tr>
                 <th className="px-5 py-3">Vigente desde</th>
                 <th className="px-5 py-3 text-right">SBC</th>
+                <th className="px-5 py-3 text-right">SDI manual</th>
                 <th className="px-5 py-3">Capturó</th>
                 <th className="px-5 py-3">Fecha de captura</th>
                 {renderRowActions && <th className="px-5 py-3 text-right">Acciones</th>}
@@ -49,6 +50,9 @@ export default function EmployeeSbcHistory({ history, currentIdEmployeeSbc, rend
                   </td>
                   <td className="px-5 py-3 text-right tabular-nums font-medium text-[#0b1c30] dark:text-zinc-100">
                     {formatPayrollCurrency(employeeSbc.sbc)}
+                  </td>
+                  <td className="px-5 py-3 text-right tabular-nums text-[#0b1c30] dark:text-zinc-100">
+                    {employeeSbc.sdi_manual === null ? "—" : formatPayrollCurrency(employeeSbc.sdi_manual)}
                   </td>
                   <td className="px-5 py-3 text-[#44474f] dark:text-zinc-400">{employeeSbc.updated_by_name}</td>
                   <td className="px-5 py-3 tabular-nums text-[#44474f] dark:text-zinc-400">

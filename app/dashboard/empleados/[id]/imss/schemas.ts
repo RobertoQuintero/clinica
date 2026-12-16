@@ -28,12 +28,19 @@ const sbcAmount = z
   .max(MAX_SBC, "El SBC es demasiado grande")
   .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, "El SBC admite hasta 2 decimales");
 
+const sdiAmount = z.number({ error: "El SDI debe ser un número" })
+  .positive("El SDI debe ser mayor que cero")
+  .max(MAX_SBC, "El SDI es demasiado grande")
+  .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, "El SDI admite hasta 2 decimales")
+  .nullable();
+
 const employeeIdShape = { id_empleado: z.number().int().positive("Empleado inválido") };
 
 /** Alta de un SBC: la llave natural es (id_empleado, vigente_desde). */
 export const createEmployeeSbcSchema = z.object({
   ...employeeIdShape,
   sbc: sbcAmount,
+  sdi_manual: sdiAmount,
   vigente_desde: isoDateString,
 });
 
@@ -42,6 +49,7 @@ export const updateEmployeeSbcSchema = z.object({
   ...employeeIdShape,
   id_employee_sbc: z.number().int().positive("SBC inválido"),
   sbc: sbcAmount,
+  sdi_manual: sdiAmount,
 });
 
 export const deleteEmployeeSbcSchema = z.object({

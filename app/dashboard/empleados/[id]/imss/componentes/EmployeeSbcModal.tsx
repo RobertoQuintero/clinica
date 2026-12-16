@@ -71,6 +71,7 @@ function EmployeeSbcModal({
   const isEditing = editedSbc !== undefined;
 
   const [sbcText, setSbcText] = useState(editedSbc ? String(editedSbc.sbc) : "");
+  const [sdiText, setSdiText] = useState(editedSbc?.sdi_manual != null ? String(editedSbc.sdi_manual) : "");
   const [effectiveDate, setEffectiveDate] = useState(
     editedSbc ? editedSbc.vigente_desde.slice(0, 10) : addZeroToday(new Date()),
   );
@@ -92,6 +93,11 @@ function EmployeeSbcModal({
       setErrorMessage("Captura un SBC mayor que cero con hasta dos decimales.");
       return;
     }
+    const sdi = sdiText.trim() ? parseSbc(sdiText) : null;
+    if (sdiText.trim() && sdi === null) {
+      setErrorMessage("Captura un SDI mayor que cero con hasta dos decimales.");
+      return;
+    }
     if (!effectiveDate) {
       setErrorMessage("Indica desde qué fecha es vigente el SBC.");
       return;
@@ -105,8 +111,8 @@ function EmployeeSbcModal({
     setErrorMessage(null);
     try {
       const result = isEditing
-        ? await updateEmployeeSbc({ id_empleado, id_employee_sbc: editedSbc.id_employee_sbc, sbc })
-        : await createEmployeeSbc({ id_empleado, sbc, vigente_desde: effectiveDate });
+        ? await updateEmployeeSbc({ id_empleado, id_employee_sbc: editedSbc.id_employee_sbc, sbc, sdi_manual: sdi })
+        : await createEmployeeSbc({ id_empleado, sbc, sdi_manual: sdi, vigente_desde: effectiveDate });
       if (!result.ok) {
         setErrorMessage(result.message);
         return;
@@ -192,6 +198,20 @@ function EmployeeSbcModal({
               onChange={(event) => setSbcText(event.target.value)}
               className={`${FIELD_CLASSES} tabular-nums`}
             />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-sm font-semibold text-[#0b1c30] dark:text-zinc-100">
+            Salario diario integrado (SDI) opcional
+            <input
+              type="text"
+              inputMode="decimal"
+              value={sdiText}
+              onChange={(event) => setSdiText(event.target.value)}
+              className={`${FIELD_CLASSES} tabular-nums`}
+            />
+            <span className="text-xs font-normal text-[#747780] dark:text-zinc-500">
+              Comparte la vigencia del SBC. Déjalo vacío para calcularlo automáticamente.
+            </span>
           </label>
 
           {warnings.length > 0 && (
