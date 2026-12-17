@@ -30,11 +30,11 @@ export default function RequestProductsTable({
         <table className="w-full text-left border-collapse whitespace-nowrap">
           <thead className="bg-[#eff4ff] dark:bg-zinc-800 border-b border-[#c4c6d0] dark:border-zinc-700 text-sm text-[#44474f] dark:text-zinc-400">
             <tr>
-              <th className="px-6 py-4 font-semibold min-w-55">Producto</th>
-              <th className="px-6 py-4 font-semibold">Categoría</th>
-              <th className="px-4 py-4 font-semibold">Unidad</th>
-              <th className="px-4 py-4 font-semibold text-right">Stock actual</th>
-              <th className="px-6 py-4 font-semibold text-center">Cantidad</th>
+              <th className="px-3 py-3 font-semibold w-[280px] min-w-[280px]">Producto</th>
+              <th className="px-3 py-3 font-semibold">Categoría</th>
+              <th className="px-3 py-3 font-semibold">Unidad</th>
+              <th className="px-3 py-3 font-semibold text-right">Stock actual</th>
+              <th className="px-3 py-3 font-semibold text-center">Cantidad</th>
             </tr>
           </thead>
           <tbody>
@@ -58,7 +58,7 @@ export default function RequestProductsTable({
                         : "hover:bg-[#eff4ff]/50 dark:hover:bg-zinc-800/50"
                     }`}
                   >
-                    <td className="px-6 py-4">
+                    <td className="px-3 py-3 whitespace-normal w-[280px] min-w-[280px] max-w-[280px]">
                       <div className="flex items-center gap-1">
                         <p className="font-semibold text-[#0b1c30] dark:text-zinc-100">{product.name}</p>
                         <ProductQuickViewButton id_product={product.id_product} />
@@ -68,7 +68,7 @@ export default function RequestProductsTable({
                         {product.brand ? ` · ${product.brand}` : ""}
                       </p>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-3 py-3">
                       {product.id_category && categoryNameById.get(product.id_category) ? (
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#dce9ff] text-[#44474f] border border-[#c4c6d0] dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
                           {categoryNameById.get(product.id_category)}
@@ -77,15 +77,15 @@ export default function RequestProductsTable({
                         "—"
                       )}
                     </td>
-                    <td className="px-4 py-4 text-[#44474f] dark:text-zinc-400">
+                    <td className="px-3 py-3 text-[#44474f] dark:text-zinc-400">
                       {product.id_unit_measurement
                         ? unitNameById.get(product.id_unit_measurement) ?? "—"
                         : "—"}
                     </td>
-                    <td className="px-4 py-4 text-right font-medium text-[#0b1c30] dark:text-zinc-100">
+                    <td className="px-3 py-3 text-right font-medium text-[#0b1c30] dark:text-zinc-100">
                       {product.current_stock}
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-3 py-3">
                       <div className="flex justify-center">
                         <QuantityStepper
                           value={quantity}
