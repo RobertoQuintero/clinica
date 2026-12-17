@@ -41,8 +41,8 @@ export default function ProductRow({ product, categoryName, supplierName, unitNa
   return (
     <>
       <tr className="border-b border-[#c4c6d0] dark:border-zinc-700 hover:bg-[#eff4ff]/50 dark:hover:bg-zinc-800/50 transition-colors">
-        <td className="px-6 py-4 text-[#44474f] dark:text-zinc-400">{product.product_code || "—"}</td>
-        <td className="px-6 py-4">
+        <td className="px-3 py-3 text-[#44474f] dark:text-zinc-400">{product.product_code || "—"}</td>
+        <td className="px-3 py-3 whitespace-normal w-[280px] min-w-[280px] max-w-[280px]">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-[#0b1c30] dark:text-zinc-100">{product.name}</span>
           </div>
@@ -52,7 +52,7 @@ export default function ProductRow({ product, categoryName, supplierName, unitNa
             </div>
           )}
         </td>
-        <td className="px-6 py-4">
+        <td className="px-3 py-3">
           {categoryName ? (
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#dce9ff] text-[#44474f] border border-[#c4c6d0] dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
               {categoryName}
@@ -61,16 +61,16 @@ export default function ProductRow({ product, categoryName, supplierName, unitNa
             "—"
           )}
         </td>
-        <td className="px-6 py-4 text-[#44474f] dark:text-zinc-400">{supplierName || "—"}</td>
-        <td className="px-6 py-4 text-right font-medium text-[#0b1c30] dark:text-zinc-100">
+        <td className="px-3 py-3 text-[#44474f] dark:text-zinc-400">{supplierName || "—"}</td>
+        <td className="px-3 py-3 text-right font-medium text-[#0b1c30] dark:text-zinc-100">
           {fmtPrice(product.price)}
         </td>
-        <td className="px-6 py-4 text-[#44474f] dark:text-zinc-400">{product.size || "—"}</td>
-        <td className="px-6 py-4 text-[#44474f] dark:text-zinc-400">{product.min_stock ?? "—"}</td>
-        {/* <td className="px-6 py-4 text-[#44474f] dark:text-zinc-400">
+        <td className="px-3 py-3 text-[#44474f] dark:text-zinc-400">{product.size || "—"}</td>
+        <td className="px-3 py-3 text-[#44474f] dark:text-zinc-400">{product.min_stock ?? "—"}</td>
+        {/* <td className="px-3 py-3 text-[#44474f] dark:text-zinc-400">
           {product.auto_consume ? product.consumption_per_consultation : "—"}
         </td> */}
-        <td className="px-6 py-4">
+        <td className="px-3 py-3">
           {product.activo ? (
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#009c6b]/10 text-[#009c6b] border border-[#009c6b]/20 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800">
               Activo
@@ -81,7 +81,7 @@ export default function ProductRow({ product, categoryName, supplierName, unitNa
             </span>
           )}
         </td>
-        <td className="px-6 py-4 text-right">
+        <td className="px-3 py-3 text-right">
           <div className="flex justify-end gap-1">
             <button
               onClick={() => setShowView(true)}

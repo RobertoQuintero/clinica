@@ -219,16 +219,16 @@ export default function ProductosPage() {
             <table className="w-full text-left border-collapse whitespace-nowrap">
               <thead className="bg-[#eff4ff] dark:bg-zinc-800 border-b border-[#c4c6d0] dark:border-zinc-700 text-sm text-[#44474f] dark:text-zinc-400">
                 <tr>
-                  <th className="px-6 py-4 font-semibold">No. Producto</th>
-                  <th className="px-6 py-4 font-semibold min-w-[250px]">Producto (Marca / Presentación)</th>
-                  <th className="px-6 py-4 font-semibold">Categoría</th>
-                  <th className="px-6 py-4 font-semibold">Proveedor</th>
-                  <th className="px-6 py-4 font-semibold text-right">Precio Unit.</th>
-                  <th className="px-6 py-4 font-semibold">Talla/Medida</th>
-                  <th className="px-6 py-4 font-semibold">Stock Mín.</th>
-                  {/* <th className="px-6 py-4 font-semibold">Consumo/consulta</th> */}
-                  <th className="px-6 py-4 font-semibold">Estado</th>
-                  <th className="px-6 py-4 font-semibold text-right">Acciones</th>
+                  <th className="px-3 py-3 font-semibold">No. Producto</th>
+                  <th className="px-3 py-3 font-semibold w-[280px] min-w-[280px]">Producto (Marca / Presentación)</th>
+                  <th className="px-3 py-3 font-semibold">Categoría</th>
+                  <th className="px-3 py-3 font-semibold">Proveedor</th>
+                  <th className="px-3 py-3 font-semibold text-right">Precio Unit.</th>
+                  <th className="px-3 py-3 font-semibold">Talla/Medida</th>
+                  <th className="px-3 py-3 font-semibold">Stock Mín.</th>
+                  {/* <th className="px-3 py-3 font-semibold">Consumo/consulta</th> */}
+                  <th className="px-3 py-3 font-semibold">Estado</th>
+                  <th className="px-3 py-3 font-semibold text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
